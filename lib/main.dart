@@ -1,0 +1,2766 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _night = Color(0xFF090F29);
+const _lavender = Color(0xFFC5B9FF);
+const _mint = Color(0xFF8CE0CD);
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const OrbitHopApp());
+}
+
+class OrbitHopApp extends StatelessWidget {
+  const OrbitHopApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Orbit Hop',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: _night,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _lavender,
+          brightness: Brightness.dark,
+        ),
+        fontFamily: 'OrbitRoboto',
+        useMaterial3: true,
+      ),
+      home: const OrbitHopGame(),
+    );
+  }
+}
+
+enum _Screen { home, playing, paused, over }
+
+enum _AstronautState { stand, fly }
+
+enum _PlanetType { normal, freeze, bomb, mystery }
+
+class _Planet {
+  _Planet({
+    required this.index,
+    required this.x,
+    required this.y,
+    required this.radius,
+    required this.direction,
+    required this.artIndex,
+    this.type = _PlanetType.normal,
+    this.mysteryMode = 0,
+    this.mysteryPhase = 0,
+  }) : baseX = x,
+       baseY = y;
+
+  final int index;
+  final double baseX;
+  final double baseY;
+  double x;
+  double y;
+  final double radius;
+  final int direction;
+  final int artIndex;
+  final _PlanetType type;
+  final int mysteryMode;
+  final double mysteryPhase;
+  double rotation = 0;
+  double angularVelocity = 0;
+  double bombTimer = 3.0;
+  double mysteryActiveTime = 0;
+  int powerupMultiplier = 0;
+  double powerupAngle = 0;
+  bool powerupCollected = false;
+
+  double get visualScale => type == _PlanetType.normal ? 1.0 : 1.125;
+}
+
+class _Astronaut {
+  _Astronaut(this.planet) : angle = -math.pi / 2, mode = _AstronautState.stand;
+
+  _Planet planet;
+  double angle;
+  _AstronautState mode;
+  double x = 0;
+  double y = 0;
+  double vx = 0;
+  double vy = 0;
+  _Planet? lastPlanet;
+}
+
+class _Star {
+  const _Star(this.x, this.y, this.size, this.depth, this.phase);
+  final double x;
+  final double y;
+  final double size;
+  final double depth;
+  final double phase;
+}
+
+class _CatchEffect {
+  _CatchEffect({required this.x, required this.y, required this.multiplier});
+
+  final double x;
+  final double y;
+  final int multiplier;
+  double age = 0;
+  static const double duration = 0.65;
+}
+
+class _TrailDot {
+  _TrailDot({required this.x, required this.y});
+
+  final double x;
+  final double y;
+  double age = 0;
+  static const double duration = 0.28;
+}
+
+class OrbitHopGame extends StatefulWidget {
+  const OrbitHopGame({super.key});
+
+  @override
+  State<OrbitHopGame> createState() => _OrbitHopGameState();
+}
+
+class _FrameSignal extends ChangeNotifier {
+  void publish() => notifyListeners();
+}
+
+class _OrbitHopGameState extends State<OrbitHopGame>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const double _virtualWidth = 400;
+  static const List<String> _planetAssets = [
+    'planets/planet-06-ice.png',
+    'planets/planet-03-purple-crater-moon.png',
+    'planets/planet-09-pink-striped.png',
+    'planets/planet-02-lava.png',
+    'planets/planet-08-desert.png',
+    'planets/planet-01-earth.png',
+    'planets/planet-special-freeze.png',
+    'planets/planet-bomb-clean.png',
+    'planets/planet-special-mystery.png',
+  ];
+  static const List<String> _bombFrames = [
+    'planets/bomb-frame-0.png',
+    'planets/bomb-frame-1.png',
+    'planets/bomb-frame-2.png',
+    'planets/bomb-frame-3.png',
+    'planets/bomb-frame-4.png',
+    'planets/bomb-frame-5.png',
+  ];
+  static const List<double> _planetSurfaceFactors = [
+    0.950,
+    0.922,
+    0.973,
+    0.912,
+    0.924,
+    0.923,
+    0.822,
+    0.770,
+    0.841,
+  ];
+  static const Map<int, String> _powerupAssets = {
+    2: 'sprites/powerup-x2.png',
+    3: 'sprites/powerup-x3.png',
+  };
+  static const Map<String, String> _poses = {
+    'idle': 'sprites/01-idle.png',
+    'takeoff': 'sprites/02-takeoff.png',
+    'orbit': 'sprites/03-orbit.png',
+    'landing': 'sprites/04-landing.png',
+    'miss': 'sprites/05-miss-tumble.png',
+  };
+  static const List<String> _interfaceAssets = [
+    'sprites/orbit-hop-home-clean.png',
+    'sprites/hud-best-trophy.png',
+    'sprites/hud-scoreboard-reference.png',
+    'sprites/hud-hop-reference.png',
+    'sprites/settings-gear-smooth.png',
+    'sprites/settings-panel-smooth.png',
+    'sprites/pause-dialog.png',
+    'sprites/game-over-dialog-reference.png',
+    'sprites/ui-play-clean.png',
+    'sprites/ui-home-clean.png',
+    'sprites/ui-restart-clean.png',
+    'sprites/ui-pause-clean.png',
+  ];
+  static const Map<String, int> _interfaceCacheWidths = {
+    'sprites/settings-gear-smooth.png': 156,
+    'sprites/hud-best-trophy.png': 564,
+    'sprites/hud-scoreboard-reference.png': 1440,
+    'sprites/hud-hop-reference.png': 690,
+  };
+
+  double _astronautSize(double planetRadius) =>
+      math.max(42.0, planetRadius * 1.42);
+
+  double _astronautStandDistance(_Planet planet) {
+    final surfaceFactor = _planetSurfaceFactors[planet.artIndex];
+    final visibleSurfaceRadius =
+        planet.radius * surfaceFactor * planet.visualScale;
+    // The astronaut widget is width-constrained (0.62 * size) with BoxFit.contain,
+    // so the 512x704 orbit sprite renders at 0.8525 * size tall and its boot
+    // soles (y=648/704) sit 0.3584 * size below center; 0.350 tucks them onto the surface.
+    final bootReach = _astronautSize(planet.radius) * .350;
+    return visibleSurfaceRadius + bootReach;
+  }
+
+  Offset _astronautPositionOnPlanet(_Planet planet, double angle) {
+    final distance = _astronautStandDistance(planet);
+    return Offset(
+      planet.x + math.cos(angle) * distance,
+      planet.y + math.sin(angle) * distance,
+    );
+  }
+
+  final math.Random _random = math.Random();
+  final List<_Star> _stars = [];
+  final Map<String, ui.Image> _decodedSprites = {};
+  final SharedPreferencesAsync _preferences = SharedPreferencesAsync();
+  final _FrameSignal _frameNotifier = _FrameSignal();
+  late final Ticker _ticker;
+
+  _Screen _screen = _Screen.home;
+  List<_Planet> _planets = [];
+  _Astronaut? _astronaut;
+  Duration? _lastTick;
+  double _scale = 1;
+  double _worldHeight = 700;
+  double _cameraY = 0;
+  double _time = 0;
+  int _score = 0;
+  int _best = 0;
+  bool _newRecord = false;
+  bool _assetsPrecached = false;
+  bool _settingsOpen = false;
+  bool _soundEnabled = true;
+  bool _musicEnabled = true;
+  bool _watchingAd = false;
+  int _adSecondsLeft = 0;
+  Timer? _adTimer;
+  int _nextPowerupPlanetIndex = 10;
+  int _nextSpecialPlanetIndex = 7;
+  int _autoHopsRemaining = 0;
+  final ValueNotifier<int> _scoreNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> _autoHopsNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _showTapHintNotifier = ValueNotifier<bool>(true);
+  double _autoHopTimer = 0;
+  bool _autoHopFlight = false;
+  double _trailEmitAccum = 0;
+  final List<_CatchEffect> _catchEffects = [];
+  final List<_TrailDot> _trailDots = [];
+  _Planet? _bombExplodingPlanet;
+  double _bombExplodeAge = 0;
+
+  late final AudioPlayer _bgmPlayer;
+  late final AudioPlayer _freezeLoopPlayer;
+  late final AudioPlayer _mysteryLoopPlayer;
+  final Map<String, AudioPlayer> _sfxPlayers = {};
+  int _lastClickMs = 0;
+  int _specialLoopOpId = 0;
+  bool _bgmStarted = false;
+
+  double get _rotationSpeed {
+    if (_score <= 20) {
+      return 1.1 + _score * 0.055;
+    }
+    return math.min(2.2 + (_score - 20) * 0.02, 3.8);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initAudio();
+    _ticker = createTicker(_tick)..start();
+    unawaited(
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+      ]),
+    );
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+    );
+    _loadBest();
+    _seedStars();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _adTimer?.cancel();
+    _ticker.dispose();
+    _frameNotifier.dispose();
+    _scoreNotifier.dispose();
+    _autoHopsNotifier.dispose();
+    _showTapHintNotifier.dispose();
+    unawaited(_bgmPlayer.dispose());
+    unawaited(_freezeLoopPlayer.dispose());
+    unawaited(_mysteryLoopPlayer.dispose());
+    for (final player in _sfxPlayers.values) {
+      unawaited(player.dispose());
+    }
+    _sfxPlayers.clear();
+    for (final image in _decodedSprites.values) {
+      image.dispose();
+    }
+    _decodedSprites.clear();
+    super.dispose();
+  }
+
+  static const List<String> _sfxAssets = [
+    'sounds/click.mp3',
+    'sounds/jump.mp3',
+    'sounds/land.ogg',
+    'sounds/powerup.mp3',
+    'sounds/explosion.mp3',
+    'sounds/gameover.mp3',
+  ];
+
+  static final AudioContext _bgmAudioContext = AudioContext(
+    android: AudioContextAndroid(
+      contentType: AndroidContentType.music,
+      usageType: AndroidUsageType.game,
+      audioFocus: AndroidAudioFocus.gain,
+    ),
+  );
+
+  static final AudioContext _sfxAudioContext = AudioContext(
+    android: AudioContextAndroid(
+      contentType: AndroidContentType.sonification,
+      usageType: AndroidUsageType.game,
+      audioFocus: AndroidAudioFocus.none,
+    ),
+  );
+
+  void _initAudio() {
+    final sharedCache = AudioCache(prefix: '');
+    unawaited(
+      sharedCache
+          .loadAll([
+            ..._sfxAssets,
+            'sounds/freeze.mp3',
+            'sounds/mystery.mp3',
+            'sounds/bgm_space.mp3',
+          ])
+          .catchError((_) => <Uri>[]),
+    );
+    _bgmPlayer = AudioPlayer()..audioCache = sharedCache;
+    unawaited(_bgmPlayer.setAudioContext(_bgmAudioContext));
+    unawaited(_bgmPlayer.setReleaseMode(ReleaseMode.loop));
+    unawaited(_bgmPlayer.setVolume(0.32));
+
+    _freezeLoopPlayer = AudioPlayer()..audioCache = sharedCache;
+    unawaited(_freezeLoopPlayer.setAudioContext(_sfxAudioContext));
+    unawaited(_freezeLoopPlayer.setReleaseMode(ReleaseMode.loop));
+    unawaited(_freezeLoopPlayer.setVolume(0.8));
+    unawaited(
+      _freezeLoopPlayer.setSource(AssetSource('sounds/freeze.mp3')).catchError((_) {}),
+    );
+
+    _mysteryLoopPlayer = AudioPlayer()..audioCache = sharedCache;
+    unawaited(_mysteryLoopPlayer.setAudioContext(_sfxAudioContext));
+    unawaited(_mysteryLoopPlayer.setReleaseMode(ReleaseMode.loop));
+    unawaited(_mysteryLoopPlayer.setVolume(0.8));
+    unawaited(
+      _mysteryLoopPlayer.setSource(AssetSource('sounds/mystery.mp3')).catchError((_) {}),
+    );
+
+    for (final asset in _sfxAssets) {
+      final player = AudioPlayer()..audioCache = sharedCache;
+      unawaited(player.setAudioContext(_sfxAudioContext));
+      unawaited(player.setPlayerMode(PlayerMode.lowLatency));
+      unawaited(player.setReleaseMode(ReleaseMode.stop));
+      unawaited(
+        player.setSource(AssetSource(asset)).catchError((_) {}),
+      );
+      _sfxPlayers[asset] = player;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_bgmPlayer.pause());
+      _stopSpecialLoop();
+    } else if (state == AppLifecycleState.resumed && _musicEnabled) {
+      unawaited(_syncMusicState());
+      _syncSpecialLoopForCurrentPlanet();
+    }
+  }
+
+  void _playSfx(String asset, {double volume = 0.85}) {
+    if (!_soundEnabled) return;
+    if (asset == 'sounds/click.mp3') {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - _lastClickMs < 100) return;
+      _lastClickMs = now;
+    }
+    final player = _sfxPlayers[asset];
+    if (player == null) return;
+    unawaited(() async {
+      try {
+        if (player.state == PlayerState.playing) {
+          await player.stop();
+        }
+        await player.play(AssetSource(asset), volume: volume);
+      } catch (_) {}
+    }());
+  }
+
+  void _startSpecialLoop(String asset) {
+    if (!_soundEnabled) return;
+    final opId = ++_specialLoopOpId;
+    final target = asset == 'sounds/freeze.mp3'
+        ? _freezeLoopPlayer
+        : _mysteryLoopPlayer;
+    final other = asset == 'sounds/freeze.mp3'
+        ? _mysteryLoopPlayer
+        : _freezeLoopPlayer;
+    unawaited(() async {
+      try {
+        await other.stop();
+        if (opId != _specialLoopOpId) return;
+        await target.stop();
+        if (opId != _specialLoopOpId) return;
+        await target.play(AssetSource(asset), volume: 0.8);
+      } catch (_) {}
+    }());
+  }
+
+  void _stopSpecialLoop() {
+    final opId = ++_specialLoopOpId;
+    unawaited(() async {
+      try {
+        await _freezeLoopPlayer.stop();
+        if (opId != _specialLoopOpId) return;
+        await _mysteryLoopPlayer.stop();
+      } catch (_) {}
+    }());
+  }
+
+  void _syncSpecialLoopForCurrentPlanet() {
+    final astronaut = _astronaut;
+    if (!_soundEnabled ||
+        _screen != _Screen.playing ||
+        astronaut == null ||
+        astronaut.mode != _AstronautState.stand) {
+      _stopSpecialLoop();
+      return;
+    }
+    if (astronaut.planet.type == _PlanetType.freeze) {
+      _startSpecialLoop('sounds/freeze.mp3');
+    } else if (astronaut.planet.type == _PlanetType.mystery) {
+      _startSpecialLoop('sounds/mystery.mp3');
+    } else {
+      _stopSpecialLoop();
+    }
+  }
+
+  Future<void> _syncMusicState() async {
+    try {
+      if (_musicEnabled) {
+        if (!_bgmStarted) {
+          await _bgmPlayer.play(AssetSource('sounds/bgm_space.mp3'));
+          _bgmStarted = true;
+        } else {
+          await _bgmPlayer.resume();
+        }
+      } else {
+        await _bgmPlayer.pause();
+      }
+    } catch (_) {
+      // Web browsers may block audio before the first user gesture.
+      _bgmStarted = false;
+    }
+  }
+
+  void _ensureBgmStarted() {
+    if (_musicEnabled && !_bgmStarted) {
+      unawaited(_syncMusicState());
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_assetsPrecached) return;
+    _assetsPrecached = true;
+    for (final asset in [
+      ..._planetAssets,
+      ..._bombFrames,
+      ..._poses.values,
+      ..._powerupAssets.values,
+      ..._interfaceAssets,
+    ]) {
+      final uiWidth = _interfaceCacheWidths[asset];
+      final isPose = _poses.values.contains(asset);
+      final ImageProvider provider = uiWidth != null
+          ? ResizeImage(AssetImage(asset), width: uiWidth)
+          : isPose
+          ? ResizeImage(AssetImage(asset), width: 320, height: 440)
+          : AssetImage(asset);
+      unawaited(precacheImage(provider, context));
+    }
+    unawaited(_decodeGameSprites());
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    unawaited(_decodeGameSprites());
+  }
+
+  Future<void> _decodeGameSprites() async {
+    for (final asset in [
+      ..._planetAssets,
+      ..._bombFrames,
+      ..._poses.values,
+      ..._powerupAssets.values,
+    ]) {
+      if (_decodedSprites.containsKey(asset)) continue;
+      try {
+        final data = await rootBundle.load(asset);
+        final isPose = _poses.values.contains(asset);
+        final isPowerup = _powerupAssets.values.contains(asset);
+        final codec = await ui.instantiateImageCodec(
+          data.buffer.asUint8List(),
+          targetWidth: isPose ? 320 : (isPowerup ? 160 : 384),
+          targetHeight: isPose ? 440 : null,
+        );
+        final frame = await codec.getNextFrame();
+        codec.dispose();
+        if (mounted) {
+          _decodedSprites[asset] = frame.image;
+        } else {
+          frame.image.dispose();
+        }
+      } catch (_) {
+        // Fallback if an asset fails to decode early.
+      }
+    }
+    if (mounted) {
+      _frameNotifier.publish();
+    }
+  }
+
+  Future<void> _loadBest() async {
+    try {
+      final value = await _preferences.getInt('orbitHopBest') ?? 0;
+      final sound = await _preferences.getBool('orbitHopSound') ?? true;
+      final music = await _preferences.getBool('orbitHopMusic') ?? true;
+      if (mounted) {
+        setState(() {
+          _best = math.max(_best, value);
+          _soundEnabled = sound;
+          _musicEnabled = music;
+        });
+        unawaited(_syncMusicState());
+      }
+    } catch (_) {
+      // The game remains playable if local storage is unavailable.
+    }
+  }
+
+  void _seedStars() {
+    _stars
+      ..clear()
+      ..addAll(
+        List.generate(
+          36,
+          (_) => _Star(
+            _random.nextDouble() * _virtualWidth,
+            _random.nextDouble() * 1400,
+            .6 + _random.nextDouble() * 1.4,
+            .1 + _random.nextDouble() * .4,
+            _random.nextDouble() * math.pi * 2,
+          ),
+        ),
+      );
+  }
+
+  double _planetDrawExtent(double radius) => radius * 2.42 * .71;
+
+  double _topHudClearanceVirtual() {
+    final safeTop = mounted ? MediaQuery.paddingOf(context).top : 0.0;
+    final hudTop = math.max(6.0, safeTop - 6);
+    final hudHeight = math.min(_virtualWidth * _scale * .64, 248.0) / 3;
+    return ((hudTop + hudHeight + 14) / _scale).clamp(68.0, 180.0).toDouble();
+  }
+
+  double _bottomHintClearanceVirtual() {
+    final safeBottom = mounted ? MediaQuery.paddingOf(context).bottom : 0.0;
+    return ((safeBottom + 64.0) / _scale).clamp(64.0, 130.0).toDouble();
+  }
+
+  double _cameraFocusY(double planetRadius) {
+    final extent = _planetDrawExtent(planetRadius);
+    final bottomClearance = _bottomHintClearanceVirtual();
+    return math.max(extent + 140, _worldHeight - extent - bottomClearance);
+  }
+
+  _Planet _makePlanet(_Planet? previous) {
+    final index = previous == null ? 0 : previous.index + 1;
+    final radius = 50 + _random.nextDouble() * 12;
+    final sideMargin = radius * 2.42 * .71 + 8;
+    final desiredGap = 480 + _random.nextDouble() * 60;
+    final currentScreenY = previous == null
+        ? 0.0
+        : _cameraFocusY(previous.radius);
+    // Keep the next planet completely below the top SCORE / BEST HUD bar.
+    final maxVisibleGap =
+        currentScreenY - _planetDrawExtent(radius) - _topHudClearanceVirtual();
+    final gap = previous == null
+        ? 0.0
+        : math.max(120.0, math.min(desiredGap, maxVisibleGap));
+    var type = _PlanetType.normal;
+    var artIndex = _random.nextInt(6);
+    while (previous != null && artIndex == previous.artIndex) {
+      artIndex = _random.nextInt(6);
+    }
+    if (index == _nextSpecialPlanetIndex) {
+      const specials = [
+        _PlanetType.freeze,
+        _PlanetType.bomb,
+        _PlanetType.mystery,
+      ];
+      var chosen = specials[_random.nextInt(specials.length)];
+      if (previous != null && chosen == previous.type) {
+        chosen = specials[(specials.indexOf(chosen) + 1) % specials.length];
+      }
+      type = chosen;
+      artIndex = switch (type) {
+        _PlanetType.freeze => 6,
+        _PlanetType.bomb => 7,
+        _PlanetType.mystery => 8,
+        _PlanetType.normal => artIndex,
+      };
+      _nextSpecialPlanetIndex = index + 6 + _random.nextInt(3);
+    }
+    final planet = _Planet(
+      index: index,
+      x: previous == null
+          ? _virtualWidth / 2
+          : sideMargin +
+                _random.nextDouble() * (_virtualWidth - sideMargin * 2),
+      y: previous == null ? 0 : previous.y - gap,
+      radius: radius,
+      direction: previous == null ? 1 : -previous.direction,
+      artIndex: artIndex,
+      type: type,
+      mysteryMode: _random.nextInt(2),
+      mysteryPhase: _random.nextDouble() * math.pi * 2,
+    );
+    if (index == _nextPowerupPlanetIndex) {
+      if (type == _PlanetType.normal) {
+        planet.powerupMultiplier = _random.nextBool() ? 2 : 3;
+        // Place on the bottom 180-degree hemisphere (0..pi) facing incoming hops.
+        planet.powerupAngle = 0.15 + _random.nextDouble() * (math.pi - 0.30);
+        _nextPowerupPlanetIndex = index + 10 + _random.nextInt(5);
+      } else {
+        // Never place X2/X3 on obstacle planets; defer to next normal planet.
+        _nextPowerupPlanetIndex = index + 1;
+      }
+    }
+    return planet;
+  }
+
+  Offset _powerupPosition(_Planet planet) {
+    final surfaceRadius =
+        planet.radius * _planetSurfaceFactors[planet.artIndex];
+    final dist = surfaceRadius + 16.0;
+    final angle = planet.powerupAngle + planet.rotation;
+    return Offset(
+      planet.x + math.cos(angle) * dist,
+      planet.y + math.sin(angle) * dist,
+    );
+  }
+
+  void _startGame() {
+    _score = 0;
+    _scoreNotifier.value = 0;
+    _autoHopsRemaining = 0;
+    _autoHopsNotifier.value = 0;
+    _showTapHintNotifier.value = true;
+    _autoHopTimer = 0;
+    _autoHopFlight = false;
+    _trailEmitAccum = 0;
+    _catchEffects.clear();
+    _trailDots.clear();
+    _bombExplodingPlanet = null;
+    _bombExplodeAge = 0;
+    _stopSpecialLoop();
+    _nextPowerupPlanetIndex = 10 + _random.nextInt(5);
+    _nextSpecialPlanetIndex = 7 + _random.nextInt(3);
+    _planets = [_makePlanet(null)];
+    _planets.add(_makePlanet(_planets.last));
+    _astronaut = _Astronaut(_planets.first);
+    _astronaut!.planet.angularVelocity = _rotationSpeed;
+    _cameraY = _astronaut!.planet.y - _cameraFocusY(_astronaut!.planet.radius);
+    _newRecord = false;
+    _screen = _Screen.playing;
+    _lastTick = null;
+    if (!_ticker.isActive) _ticker.start();
+    setState(() {});
+  }
+
+  void _onTap() {
+    final astronaut = _astronaut;
+    if (_screen != _Screen.playing ||
+        _autoHopsRemaining > 0 ||
+        _bombExplodingPlanet != null ||
+        astronaut == null ||
+        astronaut.mode != _AstronautState.stand) {
+      return;
+    }
+    _showTapHintNotifier.value = false;
+    _launchAstronaut();
+  }
+
+  void _launchAstronaut({bool isAuto = false}) {
+    final astronaut = _astronaut;
+    if (astronaut == null) return;
+    final planet = astronaut.planet;
+    final start = _astronautPositionOnPlanet(planet, astronaut.angle);
+    astronaut.x = start.dx;
+    astronaut.y = start.dy;
+    final speed = isAuto ? 720.0 : 600.0;
+    astronaut.vx = math.cos(astronaut.angle) * speed;
+    astronaut.vy = math.sin(astronaut.angle) * speed;
+    astronaut.lastPlanet = planet;
+    astronaut.mode = _AstronautState.fly;
+    _ensureBgmStarted();
+    _stopSpecialLoop();
+    _playSfx('sounds/jump.mp3', volume: isAuto ? 0.75 : 0.85);
+    _autoHopFlight = isAuto;
+    _trailEmitAccum = 0;
+  }
+
+  void _landOn(_Planet planet) {
+    final astronaut = _astronaut!;
+    final oldPlanet = astronaut.planet;
+    astronaut.mode = _AstronautState.stand;
+    astronaut.planet = planet;
+    astronaut.angle = math.atan2(
+      astronaut.y - planet.y,
+      astronaut.x - planet.x,
+    );
+    final attachedPosition = _astronautPositionOnPlanet(
+      planet,
+      astronaut.angle,
+    );
+    astronaut.x = attachedPosition.dx;
+    astronaut.y = attachedPosition.dy;
+    if (planet.powerupMultiplier > 0 && !planet.powerupCollected) {
+      final starPos = _powerupPosition(planet);
+      final dx = astronaut.x - starPos.dx;
+      final dy = astronaut.y - starPos.dy;
+      var angleDiff =
+          (astronaut.angle - (planet.powerupAngle + planet.rotation)) %
+          (math.pi * 2);
+      if (angleDiff > math.pi) angleDiff -= math.pi * 2;
+      if (angleDiff < -math.pi) angleDiff += math.pi * 2;
+      if (dx * dx + dy * dy <= 38 * 38 || angleDiff.abs() <= 0.72) {
+        planet.powerupCollected = true;
+        _autoHopsRemaining += planet.powerupMultiplier;
+        _autoHopsNotifier.value = _autoHopsRemaining;
+        _playSfx('sounds/powerup.mp3', volume: 0.9);
+        _catchEffects.add(
+          _CatchEffect(
+            x: starPos.dx,
+            y: starPos.dy,
+            multiplier: planet.powerupMultiplier,
+          ),
+        );
+      }
+    }
+    switch (planet.type) {
+      case _PlanetType.freeze:
+        _startSpecialLoop('sounds/freeze.mp3');
+        break;
+      case _PlanetType.mystery:
+        _startSpecialLoop('sounds/mystery.mp3');
+        break;
+      case _PlanetType.normal:
+      case _PlanetType.bomb:
+        _stopSpecialLoop();
+        _playSfx('sounds/land.ogg', volume: 0.85);
+        break;
+    }
+    _autoHopFlight = false;
+    if (_autoHopsRemaining > 0) {
+      _autoHopTimer = 0.05;
+    }
+    _score = planet.index;
+    _scoreNotifier.value = _score;
+    if (_score > _best) {
+      _best = _score;
+      _newRecord = true;
+      unawaited(_saveBest(_best));
+    }
+    if (!_planets.any((candidate) => candidate.index > planet.index)) {
+      _planets.add(_makePlanet(planet));
+    }
+    astronaut.lastPlanet = oldPlanet;
+  }
+
+  void _gameOver() {
+    if (_screen != _Screen.playing) return;
+    _screen = _Screen.over;
+    _ticker.stop();
+    _stopSpecialLoop();
+    _playSfx('sounds/gameover.mp3', volume: 0.9);
+    _newRecord = _score > _best;
+    if (_newRecord) {
+      _best = _score;
+      unawaited(_saveBest(_best));
+    }
+  }
+
+  Future<void> _saveBest(int score) async {
+    try {
+      await _preferences.setInt('orbitHopBest', score);
+    } catch (_) {
+      // Best score still stays available for this session.
+    }
+  }
+
+  void _pause() {
+    if (_screen != _Screen.playing) return;
+    _screen = _Screen.paused;
+    _ticker.stop();
+    _stopSpecialLoop();
+    setState(() {});
+  }
+
+  void _resume() {
+    if (_screen != _Screen.paused) return;
+    _screen = _Screen.playing;
+    _lastTick = null;
+    _ticker.start();
+    _syncSpecialLoopForCurrentPlanet();
+    setState(() {});
+  }
+
+  void _watchAdToRevive() {
+    if (_watchingAd || _screen != _Screen.over) return;
+    _adTimer?.cancel();
+    setState(() {
+      _watchingAd = true;
+      _adSecondsLeft = 2;
+    });
+    _adTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_adSecondsLeft <= 1) {
+        timer.cancel();
+        _revive();
+      } else {
+        setState(() => _adSecondsLeft--);
+      }
+    });
+  }
+
+  void _revive() {
+    final astronaut = _astronaut;
+    if (astronaut == null) {
+      _watchingAd = false;
+      _startGame();
+      return;
+    }
+    astronaut.mode = _AstronautState.stand;
+    _Planet? next;
+    for (final candidate in _planets) {
+      if (candidate.index > astronaut.planet.index) {
+        next = candidate;
+        break;
+      }
+    }
+    if (next != null) {
+      final targetAngle = math.atan2(
+        next.y - astronaut.planet.y,
+        next.x - astronaut.planet.x,
+      );
+      final speedScale = astronaut.planet.type == _PlanetType.freeze
+          ? 0.45
+          : 1.0;
+      final omega = _rotationSpeed * speedScale * astronaut.planet.direction;
+      astronaut.angle = targetAngle - omega * 1.0;
+    } else {
+      astronaut.angle = -math.pi / 2;
+    }
+    final attachedPosition = _astronautPositionOnPlanet(
+      astronaut.planet,
+      astronaut.angle,
+    );
+    astronaut.x = attachedPosition.dx;
+    astronaut.y = attachedPosition.dy;
+    astronaut.vx = 0;
+    astronaut.vy = 0;
+    astronaut.planet.bombTimer = 3.0;
+    _cameraY = astronaut.planet.y - _cameraFocusY(astronaut.planet.radius);
+    _watchingAd = false;
+    _adSecondsLeft = 0;
+    _autoHopsRemaining = 0;
+    _autoHopsNotifier.value = 0;
+    _showTapHintNotifier.value = true;
+    _autoHopTimer = 0;
+    _autoHopFlight = false;
+    _trailEmitAccum = 0;
+    _catchEffects.clear();
+    _trailDots.clear();
+    _bombExplodingPlanet = null;
+    _bombExplodeAge = 0;
+    _stopSpecialLoop();
+    unawaited(_sfxPlayers['sounds/explosion.mp3']?.pause() ?? Future.value());
+    unawaited(_sfxPlayers['sounds/gameover.mp3']?.pause() ?? Future.value());
+    _screen = _Screen.playing;
+    _lastTick = null;
+    if (!_ticker.isActive) _ticker.start();
+    setState(() {});
+  }
+
+  void _tick(Duration elapsed) {
+    final previous = _lastTick;
+    _lastTick = elapsed;
+    final oldScreen = _screen;
+    final dt = previous == null
+        ? 0.0
+        : ((elapsed - previous).inMicroseconds / 1000000)
+              .clamp(0.0, .05)
+              .toDouble();
+    if (_screen == _Screen.playing || _screen == _Screen.home) {
+      _time += dt;
+      if (_screen == _Screen.playing) _update(dt);
+      if (mounted) {
+        _frameNotifier.publish();
+        if (oldScreen != _screen) {
+          setState(() {});
+        }
+      }
+    }
+  }
+
+  void _update(double dt) {
+    for (final effect in _catchEffects) {
+      effect.age += dt;
+    }
+    _catchEffects.removeWhere((effect) => effect.age >= _CatchEffect.duration);
+    for (final dot in _trailDots) {
+      dot.age += dt;
+    }
+    _trailDots.removeWhere((dot) => dot.age >= _TrailDot.duration);
+
+    if (_bombExplodingPlanet != null) {
+      _bombExplodeAge += dt;
+      if (_bombExplodeAge >= 0.55) {
+        _bombExplodingPlanet = null;
+        _bombExplodeAge = 0;
+        _gameOver();
+      }
+      return;
+    }
+
+    final astronaut = _astronaut;
+    if (astronaut == null) return;
+    for (final planet in _planets) {
+      final isOccupied =
+          astronaut.mode == _AstronautState.stand &&
+          identical(planet, astronaut.planet);
+      if (planet.type == _PlanetType.mystery && isOccupied) {
+        planet.mysteryActiveTime += dt;
+        final sideMargin = planet.radius * 2.42 * .71 + 8;
+        final minX = sideMargin;
+        final maxX = _virtualWidth - sideMargin;
+        final midX = _virtualWidth / 2;
+        final amp = math.max(1.0, (maxX - minX) / 2);
+        final startPhase = math.asin(
+          ((planet.baseX - midX) / amp).clamp(-1.0, 1.0),
+        );
+        if (planet.mysteryMode == 0) {
+          planet.x = midX +
+              math.sin(startPhase + planet.mysteryActiveTime * 2.1) * amp;
+        } else {
+          planet.x = (midX +
+                  math.sin(startPhase + planet.mysteryActiveTime * 3.2) * amp +
+                  math.sin(planet.mysteryActiveTime * 28.0) * 8.0)
+              .clamp(minX, maxX)
+              .toDouble();
+          planet.y =
+              planet.baseY + math.cos(planet.mysteryActiveTime * 31.0) * 5.0;
+        }
+      }
+      final speedScale = planet.type == _PlanetType.freeze ? 0.45 : 1.0;
+      planet.angularVelocity = isOccupied
+          ? _rotationSpeed * speedScale * planet.direction
+          : 0;
+      if (isOccupied) {
+        planet.rotation += planet.angularVelocity * dt;
+        if (planet.type == _PlanetType.bomb) {
+          planet.bombTimer -= dt;
+          if (planet.bombTimer <= 0) {
+            planet.bombTimer = 0;
+            _bombExplodingPlanet = planet;
+            _bombExplodeAge = 0;
+            _playSfx('sounds/explosion.mp3', volume: 0.95);
+            _catchEffects.add(
+              _CatchEffect(x: planet.x, y: planet.y, multiplier: -1),
+            );
+            return;
+          }
+        }
+      }
+    }
+    if (astronaut.mode == _AstronautState.stand) {
+      if (_autoHopsRemaining > 0) {
+        _Planet? next;
+        for (final candidate in _planets) {
+          if (candidate.index > astronaut.planet.index) {
+            next = candidate;
+            break;
+          }
+        }
+        if (_autoHopTimer > 0) {
+          _autoHopTimer -= dt;
+          astronaut.angle += astronaut.planet.angularVelocity * dt;
+        } else if (next != null) {
+          final targetAngle = math.atan2(
+            next.y - astronaut.planet.y,
+            next.x - astronaut.planet.x,
+          );
+          var diff = (targetAngle - astronaut.angle) % (math.pi * 2);
+          if (diff > math.pi) diff -= math.pi * 2;
+          if (diff < -math.pi) diff += math.pi * 2;
+          final maxStep = 13.0 * dt;
+          if (diff.abs() <= math.max(0.04, maxStep)) {
+            astronaut.angle = targetAngle;
+            _autoHopsRemaining--;
+            _autoHopsNotifier.value = _autoHopsRemaining;
+            _launchAstronaut(isAuto: true);
+          } else {
+            astronaut.angle += diff.sign * maxStep;
+          }
+        }
+      } else {
+        astronaut.angle += astronaut.planet.angularVelocity * dt;
+      }
+    } else {
+      if (_autoHopFlight) {
+        _trailEmitAccum += dt;
+        while (_trailEmitAccum >= 0.016) {
+          _trailEmitAccum -= 0.016;
+          _trailDots.add(_TrailDot(x: astronaut.x, y: astronaut.y));
+        }
+      }
+      const collisionSteps = 8;
+      for (var step = 0; step < collisionSteps; step++) {
+        astronaut.x += astronaut.vx * dt / collisionSteps;
+        astronaut.y += astronaut.vy * dt / collisionSteps;
+        for (final planet in _planets) {
+          if (planet.powerupMultiplier > 0 && !planet.powerupCollected) {
+            final starPos = _powerupPosition(planet);
+            final sdx = astronaut.x - starPos.dx;
+            final sdy = astronaut.y - starPos.dy;
+            if (sdx * sdx + sdy * sdy <= 34 * 34) {
+              planet.powerupCollected = true;
+              _autoHopsRemaining += planet.powerupMultiplier;
+              _autoHopsNotifier.value = _autoHopsRemaining;
+              _playSfx('sounds/powerup.mp3', volume: 0.9);
+              _catchEffects.add(
+                _CatchEffect(
+                  x: starPos.dx,
+                  y: starPos.dy,
+                  multiplier: planet.powerupMultiplier,
+                ),
+              );
+            }
+          }
+        }
+        _Planet? collision;
+        for (final planet in _planets) {
+          if (identical(planet, astronaut.lastPlanet)) continue;
+          final dx = astronaut.x - planet.x;
+          final dy = astronaut.y - planet.y;
+          final landingDistance = _astronautStandDistance(planet);
+          if (dx * dx + dy * dy <= landingDistance * landingDistance) {
+            collision = planet;
+            break;
+          }
+        }
+        if (collision != null) {
+          _landOn(collision);
+          break;
+        }
+      }
+      final previous = astronaut.lastPlanet;
+      final dx = previous == null ? 0.0 : astronaut.x - previous.x;
+      final dy = previous == null ? 0.0 : astronaut.y - previous.y;
+      if (astronaut.mode == _AstronautState.fly &&
+          (astronaut.x < -10 ||
+              astronaut.x > _virtualWidth + 10 ||
+              astronaut.y > _cameraY + _worldHeight + 10 ||
+              astronaut.y < _cameraY - 10 ||
+              dx * dx + dy * dy > 422500)) {
+        _gameOver();
+      }
+    }
+    final targetCamera =
+        astronaut.planet.y - _cameraFocusY(astronaut.planet.radius);
+    final cameraBlend = 1 - math.exp(-4.0 * dt);
+    _cameraY += (targetCamera - _cameraY) * cameraBlend;
+    _planets.removeWhere(
+      (planet) =>
+          planet.index < astronaut.planet.index &&
+          !identical(planet, astronaut.lastPlanet) &&
+          (planet.y - _cameraY) - _planetDrawExtent(planet.radius) >
+              _worldHeight + 40,
+    );
+  }
+
+  double _angleToNext() {
+    final astronaut = _astronaut;
+    if (astronaut == null) return math.pi;
+    _Planet? next;
+    for (final planet in _planets) {
+      if (planet.index > astronaut.planet.index) {
+        next = planet;
+        break;
+      }
+    }
+    if (next == null) return math.pi;
+    var delta =
+        math.atan2(next.y - astronaut.planet.y, next.x - astronaut.planet.x) -
+        astronaut.angle;
+    while (delta > math.pi) {
+      delta -= math.pi * 2;
+    }
+    while (delta < -math.pi) {
+      delta += math.pi * 2;
+    }
+    return delta;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF090D28),
+      body: LayoutBuilder(
+        builder: (context, viewport) {
+          final isWideScreen = viewport.maxWidth > 540;
+          final contentWidth = isWideScreen ? 480.0 : viewport.maxWidth;
+          final contentHeight = isWideScreen
+              ? math.min(viewport.maxHeight, 960.0)
+              : viewport.maxHeight;
+          return Center(
+            child: SizedBox(
+              width: contentWidth,
+              height: contentHeight,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  _scale = constraints.maxWidth / _virtualWidth;
+                  _worldHeight = constraints.maxHeight / _scale;
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      isWideScreen ? 30 : 0,
+                    ),
+                child: Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          isComplex: true,
+                          painter: const _SpaceBackdropPainter(),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _StarFieldPainter(
+                            stars: _stars,
+                            scale: _scale,
+                            height: _worldHeight,
+                            cameraY: () => _cameraY,
+                            time: () => _time,
+                            repaint: _frameNotifier,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_screen != _Screen.home)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              isComplex: true,
+                              painter: _GameWorldPainter(
+                                planets: () => _planets,
+                                astronaut: () => _astronaut,
+                                catchEffects: () => _catchEffects,
+                                trailDots: () => _trailDots,
+                                cameraY: () => _cameraY,
+                                time: () => _time,
+                                scale: _scale,
+                                virtualWidth: _virtualWidth,
+                                worldHeight: _worldHeight,
+                                isGameOver: () => _screen == _Screen.over,
+                                isAligned: () => _angleToNext().abs() < .2,
+                                astronautSize: _astronautSize,
+                                astronautPositionOnPlanet:
+                                    _astronautPositionOnPlanet,
+                                planetAssets: _planetAssets,
+                                bombFrames: _bombFrames,
+                                bombExplodingPlanet: () =>
+                                    _bombExplodingPlanet,
+                                bombExplodeAge: () => _bombExplodeAge,
+                                planetSurfaceFactors: _planetSurfaceFactors,
+                                powerupAssets: _powerupAssets,
+                                poses: _poses,
+                                decodedSprites: _decodedSprites,
+                                repaint: _frameNotifier,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_screen == _Screen.playing)
+                      Positioned.fill(
+                        child: Listener(
+                          behavior: HitTestBehavior.translucent,
+                          onPointerDown: (_) => _onTap(),
+                        ),
+                      ),
+                    if (_screen == _Screen.playing) _tapHint(),
+                    if (_screen == _Screen.playing) _gameHud(),
+                    if (_screen == _Screen.playing) _autoHopBadge(),
+                    if (_screen == _Screen.home) _homeScreen(),
+                    if (_screen == _Screen.paused) _pauseScreen(),
+                    if (_screen == _Screen.over) _gameOverScreen(),
+                  ],
+                ),
+              );
+                },
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _autoHopBadge() {
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final hudTop = math.max(6.0, safeTop - 6);
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final badgeWidth = math
+                .min(constraints.maxWidth * .64, 248.0)
+                .toDouble();
+            final badgeHeight = badgeWidth / 3;
+            return Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: hudTop + badgeHeight + 8),
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _autoHopsNotifier,
+                  builder: (context, remaining, child) {
+                    if (remaining <= 0) return const SizedBox.shrink();
+                    return Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: math.max(12.0, constraints.maxWidth * .035),
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF1E9BFF), Color(0xFF0A66D6)],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFFFFB422),
+                          width: 2,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x88000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        'AUTO HOP ×$remaining',
+                        style: TextStyle(
+                          fontFamily: 'OrbitRoboto',
+                          fontSize: (constraints.maxWidth * .034)
+                              .clamp(11.0, 14.0)
+                              .toDouble(),
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: Colors.white,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _gameHud() {
+    final safeTop = MediaQuery.paddingOf(context).top;
+    return Positioned(
+      top: math.max(6.0, safeTop - 6),
+      left: 0,
+      right: 0,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontalPad = (constraints.maxWidth * .042)
+              .clamp(12.0, 22.0)
+              .toDouble();
+          final badgeWidth = math
+              .min(constraints.maxWidth * .64, 248.0)
+              .toDouble();
+          final badgeHeight = badgeWidth / 3;
+          final pauseSize = (badgeHeight * .62).clamp(40.0, 52.0).toDouble();
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPad),
+            child: RepaintBoundary(
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: badgeWidth,
+                    height: badgeHeight,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(
+                          'sprites/hud-scoreboard-reference.png',
+                          fit: BoxFit.fill,
+                          filterQuality: FilterQuality.high,
+                          cacheWidth: 1440,
+                        ),
+                        Positioned(
+                          left: badgeWidth * .276,
+                          top: badgeHeight * .32,
+                          width: badgeWidth * .19,
+                          height: badgeHeight * .35,
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: _scoreNotifier,
+                            builder: (context, score, _) => _referenceHudValue(
+                              score.toString().padLeft(2, '0'),
+                              badgeHeight,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: badgeWidth * .765,
+                          top: badgeHeight * .32,
+                          width: badgeWidth * .17,
+                          height: badgeHeight * .35,
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: _scoreNotifier,
+                            builder: (context, _, _) => _referenceHudValue(
+                              _best.toString(),
+                              badgeHeight,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  _pauseButton('Pause game', _pause, size: pauseSize),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _referenceHudValue(
+    String value,
+    double badgeHeight, {
+    double fontScale = .275,
+    double outlineScale = .045,
+  }) => FittedBox(
+    fit: BoxFit.contain,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            fontSize: badgeHeight * fontScale,
+            fontWeight: FontWeight.w900,
+            height: 1,
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = badgeHeight * outlineScale
+              ..color = const Color(0xFF082F91),
+          ),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            color: Colors.white,
+            fontSize: badgeHeight * fontScale,
+            fontWeight: FontWeight.w900,
+            height: 1,
+            shadows: const [
+              Shadow(
+                color: Color(0xCC061C61),
+                offset: Offset(0, 3),
+                blurRadius: 2,
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _pauseButton(String label, VoidCallback action, {double size = 46}) =>
+      SizedBox(
+        width: size,
+        height: size,
+        child: Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            _ensureBgmStarted();
+            _playSfx('sounds/click.mp3', volume: 0.8);
+            action();
+          },
+          customBorder: const CircleBorder(),
+          child: Ink(
+            decoration: const BoxDecoration(
+              image: DecorationImage(
+                image: AssetImage('sprites/ui-pause-clean.png'),
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _tapHint() {
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final hopWidth = math
+                .min(constraints.maxWidth * .28, 130.0)
+                .toDouble();
+            return ValueListenableBuilder<bool>(
+              valueListenable: _showTapHintNotifier,
+              builder: (context, visible, child) => AnimatedOpacity(
+                opacity: visible ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 220),
+                child: child,
+              ),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: safeBottom + 14),
+                  child: SizedBox(
+                    width: hopWidth,
+                    child: RepaintBoundary(
+                      child: Image.asset(
+                        'sprites/hud-hop-reference.png',
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.high,
+                        cacheWidth: 690,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _homeScreen() {
+    return Positioned.fill(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x4D090F29), Color(0x1A090F29), Color(0xB3090F29)],
+            stops: [0, .43, 1],
+          ),
+        ),
+        child: SafeArea(
+          minimum: const EdgeInsets.only(top: 4),
+          child: LayoutBuilder(
+            builder: (context, safe) {
+              final horizontalPad = (safe.maxWidth * .045)
+                  .clamp(12.0, 22.0)
+                  .toDouble();
+              final badgeWidth = math
+                  .min(safe.maxWidth * .40, 168.0)
+                  .toDouble();
+              final playWidth = math
+                  .min(safe.maxWidth * .58, safe.maxHeight * .25)
+                  .clamp(160.0, 255.0)
+                  .toDouble();
+              final playHeight = playWidth / (590 / 266);
+              const heroAspect = 1199 / 1312;
+              return Stack(
+                children: [
+                  Column(
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPad,
+                          4,
+                          horizontalPad,
+                          0,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _bestScoreBadge(width: badgeWidth),
+                            _homeSettingsButton(badgeWidth: badgeWidth),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, body) {
+                            final maxHeroW = body.maxWidth * 1.12;
+                            final maxHeroH =
+                                (body.maxHeight - playHeight * .30) * .98;
+                            final heroWidth = math
+                                .min(maxHeroW, maxHeroH * heroAspect)
+                                .clamp(180.0, maxHeroW)
+                                .toDouble();
+                            final heroHeight = heroWidth / heroAspect;
+                            return Center(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: playHeight * .32,
+                                ),
+                                child: OverflowBox(
+                                  maxWidth: heroWidth,
+                                  maxHeight: heroHeight,
+                                  child: SizedBox(
+                                    width: heroWidth,
+                                    height: heroHeight,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      alignment: Alignment.bottomCenter,
+                                      children: [
+                                        Positioned.fill(
+                                          child: Image.asset(
+                                            'sprites/orbit-hop-home-clean.png',
+                                            fit: BoxFit.fill,
+                                            filterQuality: FilterQuality.high,
+                                          ),
+                                        ),
+                                        Positioned(
+                                          bottom: -playHeight * .30,
+                                          child: _homePlayButton(
+                                            width: playWidth,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_settingsOpen) _settingsDialog(),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _homeSettingsButton({required double badgeWidth}) {
+    final gearSize = (badgeWidth * 459 / 1504) * .82;
+    final hitSize = math.max(44.0, gearSize + 8);
+    return Semantics(
+      button: true,
+      label: 'Settings',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          _ensureBgmStarted();
+          _playSfx('sounds/click.mp3', volume: 0.8);
+          setState(() => _settingsOpen = true);
+        },
+        child: SizedBox(
+          width: hitSize,
+          height: hitSize,
+          child: Center(
+            child: SizedBox(
+              width: gearSize,
+              height: gearSize,
+              child: Image.asset(
+                'sprites/settings-gear-smooth.png',
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.high,
+                cacheWidth: 156,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _homePlayButton({required double width}) => _gamePillButton(
+    'PLAY',
+    _startGame,
+    width: width,
+  );
+
+  Widget _settingsDialog() => Positioned.fill(
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: ColoredBox(
+        color: const Color(0xB8040818),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = math
+                .min(
+                  math.min(constraints.maxWidth * .96, 470.0),
+                  constraints.maxHeight * 1.38,
+                )
+                .toDouble();
+            final height = width * 985 / 1449;
+            return Center(
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.asset(
+                      'sprites/settings-panel-smooth.png',
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.high,
+                    ),
+                    Positioned(
+                      left: width * .61,
+                      top: height * .30,
+                      width: width * .28,
+                      height: height * .17,
+                      child: _settingsSwitch(
+                        label: 'Sound',
+                        enabled: _soundEnabled,
+                        onChanged: (value) =>
+                            _setSetting('orbitHopSound', value),
+                      ),
+                    ),
+                    Positioned(
+                      left: width * .61,
+                      top: height * .50,
+                      width: width * .28,
+                      height: height * .17,
+                      child: _settingsSwitch(
+                        label: 'Music',
+                        enabled: _musicEnabled,
+                        onChanged: (value) =>
+                            _setSetting('orbitHopMusic', value),
+                      ),
+                    ),
+                    Positioned(
+                      left: width * .28,
+                      top: height * .68,
+                      width: width * .45,
+                      height: height * .22,
+                      child: _settingsTapSpot(
+                        'Back to home',
+                        () => setState(() => _settingsOpen = false),
+                      ),
+                    ),
+                    Positioned(
+                      left: width * .81,
+                      top: height * .02,
+                      width: width * .17,
+                      height: height * .22,
+                      child: _settingsTapSpot(
+                        'Close settings',
+                        () => setState(() => _settingsOpen = false),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
+  Widget _settingsTapSpot(String label, VoidCallback action) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () {
+      _ensureBgmStarted();
+      _playSfx('sounds/click.mp3', volume: 0.8);
+      action();
+    },
+    child: Semantics(
+      button: true,
+      label: label,
+      child: const SizedBox.expand(),
+    ),
+  );
+
+  Widget _settingsSwitch({
+    required String label,
+    required bool enabled,
+    required ValueChanged<bool> onChanged,
+  }) => Semantics(
+    button: true,
+    toggled: enabled,
+    label: '$label ${enabled ? 'on' : 'off'}',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChanged(!enabled),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeInOutCubic,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: enabled
+                ? const [
+                    Color(0xFF19BDF5),
+                    Color(0xFF0873E8),
+                    Color(0xFF0750C8),
+                  ]
+                : const [
+                    Color(0xFFAEB8CA),
+                    Color(0xFF8793A8),
+                    Color(0xFF69768E),
+                  ],
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x6603194A),
+              blurRadius: 3,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: enabled
+                  ? const Color(0xFF063A9F)
+                  : const Color(0xFF59657B),
+              width: 1.5,
+            ),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final knobSize = constraints.maxHeight - 6;
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  AnimatedAlign(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeInOutCubic,
+                    alignment: Alignment(enabled ? -.20 : .20, 0),
+                    child: Text(
+                      enabled ? 'ON' : 'OFF',
+                      style: TextStyle(
+                        fontFamily: 'OrbitRoboto',
+                        fontSize: constraints.maxHeight * .49,
+                        fontWeight: FontWeight.w900,
+                        height: 1,
+                        color: Colors.white,
+                        shadows: const [
+                          Shadow(
+                            color: Color(0xBB062B79),
+                            blurRadius: 1.5,
+                            offset: Offset(0, 1.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  AnimatedAlign(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeInOutCubic,
+                    alignment: enabled
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: Container(
+                      width: knobSize,
+                      height: knobSize,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Colors.white, Color(0xFFE1E9F8)],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF14284D)
+                                .withValues(alpha: .3),
+                            blurRadius: 2,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+
+  void _setSetting(String key, bool value) {
+    setState(() {
+      if (key == 'orbitHopSound') _soundEnabled = value;
+      if (key == 'orbitHopMusic') _musicEnabled = value;
+    });
+    _playSfx('sounds/click.mp3', volume: 0.8);
+    if (key == 'orbitHopSound' && !value) {
+      _stopSpecialLoop();
+    }
+    if (key == 'orbitHopMusic') {
+      unawaited(_syncMusicState());
+    }
+    unawaited(_preferences.setBool(key, value));
+  }
+
+  Widget _bestScoreBadge({required double width}) {
+    final height = width * 459 / 1504;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            'sprites/hud-best-trophy.png',
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.high,
+            cacheWidth: 564,
+          ),
+          Positioned(
+            left: width * .785,
+            top: height * .19,
+            width: width * .15,
+            height: height * .45,
+            child: _referenceHudValue(
+              '$_best',
+              height,
+              fontScale: .47,
+              outlineScale: .065,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _gamePillButton(String label, VoidCallback action, {double? width}) {
+    final String asset;
+    final double aspectRatio;
+    switch (label) {
+      case 'PLAY':
+        asset = 'sprites/ui-play-clean.png';
+        aspectRatio = 590 / 266;
+        break;
+      case 'RESUME':
+        asset = 'sprites/ui-resume-clean.png';
+        aspectRatio = 578 / 266;
+        break;
+      case 'RESTART':
+        asset = 'sprites/ui-restart-clean.png';
+        aspectRatio = 542 / 270;
+        break;
+      case 'RETRY':
+        asset = 'sprites/ui-retry-clean.png';
+        aspectRatio = 477 / 270;
+        break;
+      case 'HOME':
+        asset = 'sprites/ui-home-clean.png';
+        aspectRatio = 492 / 270;
+        break;
+      default:
+        asset = 'sprites/ui-play-clean.png';
+        aspectRatio = 590 / 266;
+    }
+    final double buttonWidth;
+    final double buttonHeight;
+    if (width != null) {
+      buttonWidth = width.clamp(110.0, 296.0).toDouble();
+      buttonHeight = buttonWidth / aspectRatio;
+    } else {
+      buttonHeight = 110;
+      buttonWidth = buttonHeight * aspectRatio;
+    }
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: SizedBox(
+        width: buttonWidth,
+        height: buttonHeight,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              _ensureBgmStarted();
+              _playSfx('sounds/click.mp3', volume: 0.8);
+              action();
+            },
+            borderRadius: BorderRadius.circular(buttonHeight / 2),
+            child: Ink(
+              decoration: BoxDecoration(
+                image: DecorationImage(
+                  image: AssetImage(asset),
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.high,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pauseScreen() => Positioned.fill(
+    child: ColoredBox(
+      color: const Color(0xA6040818),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = math
+              .min(
+                math.min(constraints.maxWidth * .94, 500.0),
+                constraints.maxHeight * 1.35,
+              )
+              .toDouble();
+          final height = width * 2 / 3;
+          return Center(
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: Image.asset(
+                      'sprites/pause-dialog.png',
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.high,
+                    ),
+                  ),
+                  Positioned(
+                    left: width * .065,
+                    top: height * .455,
+                    width: width * .87,
+                    height: height * .395,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0x00F4F5FC),
+                            Color(0xFFF4F5FC),
+                            Color(0xFFEEF1FB),
+                          ],
+                          stops: [0.0, 0.06, 1.0],
+                        ),
+                        borderRadius: BorderRadius.circular(width * .035),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: width * .82,
+                    top: height * .08,
+                    width: width * .16,
+                    height: height * .25,
+                    child: _settingsTapSpot('Close pause menu', _resume),
+                  ),
+                  Positioned(
+                    top: height * .458,
+                    left: width * .27,
+                    right: width * .27,
+                    height: height * .08,
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Tap Home to return',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: const Color(0xFF52699F),
+                            fontSize: height * .072,
+                            fontWeight: FontWeight.w700,
+                            height: 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: width * .05,
+                    top: height * .59,
+                    width: width * .40,
+                    child: _gamePillButton('HOME', () {
+                      setState(() {
+                        _screen = _Screen.home;
+                        _astronaut = null;
+                      });
+                      _lastTick = null;
+                      if (!_ticker.isActive) _ticker.start();
+                    }, width: width * .40),
+                  ),
+                  Positioned(
+                    right: width * .05,
+                    top: height * .59,
+                    width: width * .40,
+                    child: _gamePillButton(
+                      'RESTART',
+                      _startGame,
+                      width: width * .40,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget _gameOverScreen() => Positioned.fill(
+    child: ColoredBox(
+      color: const Color(0xA6040818),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = math
+              .min(constraints.maxWidth * .96, constraints.maxHeight * 2 / 3)
+              .toDouble();
+          final height = width * 1.5;
+          return Stack(
+            children: [
+              Center(
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        'sprites/game-over-dialog-reference.png',
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.high,
+                      ),
+                      Positioned(
+                        left: width * .157,
+                        top: height * .335,
+                        width: width * .315,
+                        height: height * .075,
+                        child: _gameOverScoreValue(_score, height),
+                      ),
+                      Positioned(
+                        left: width * .535,
+                        top: height * .335,
+                        width: width * .315,
+                        height: height * .075,
+                        child: _gameOverScoreValue(_best, height),
+                      ),
+                      Positioned(
+                        left: width * .155,
+                        top: height * .475,
+                        width: width * .665,
+                        height: height * .155,
+                        child: _settingsTapSpot(
+                          'Watch ad to revive',
+                          _watchAdToRevive,
+                        ),
+                      ),
+                      Positioned(
+                        left: width * .225,
+                        top: height * .632,
+                        width: width * .55,
+                        height: height * .152,
+                        child: _settingsTapSpot('Retry', _startGame),
+                      ),
+                      Positioned(
+                        left: width * .225,
+                        top: height * .788,
+                        width: width * .55,
+                        height: height * .148,
+                        child: _settingsTapSpot('Home', () {
+                          setState(() {
+                            _screen = _Screen.home;
+                            _astronaut = null;
+                          });
+                          _lastTick = null;
+                          if (!_ticker.isActive) _ticker.start();
+                        }),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_watchingAd) _reviveAdOverlay(),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget _reviveAdOverlay() => Positioned.fill(
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: ColoredBox(
+        color: const Color(0xCC040818),
+        child: Center(
+          child: Container(
+            width: 260,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+            decoration: BoxDecoration(
+              color: const Color(0xFF101C44),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: const Color(0xFF28A7FF), width: 3),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x88000000),
+                  blurRadius: 18,
+                  offset: Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.ondemand_video_rounded,
+                  color: Color(0xFFFFB300),
+                  size: 42,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'REWARDED AD',
+                  style: TextStyle(
+                    fontFamily: 'OrbitRoboto',
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Reviving in $_adSecondsLeft...',
+                  style: const TextStyle(
+                    fontFamily: 'OrbitRoboto',
+                    color: Color(0xFFB7C7F0),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const LinearProgressIndicator(
+                  color: Color(0xFF28A7FF),
+                  backgroundColor: Color(0xFF1E326B),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _gameOverScoreValue(int value, double dialogHeight) {
+    final digits = '$value';
+    final fontSize =
+        dialogHeight * .075 * (digits.length > 3 ? 3 / digits.length : 1);
+    return Center(
+      child: Text(
+        digits,
+        maxLines: 1,
+        style: TextStyle(
+          fontFamily: 'Arial Rounded MT Bold',
+          color: const Color(0xFF092A78),
+          fontSize: fontSize,
+          fontWeight: FontWeight.w900,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
+
+class _SpaceBackdropPainter extends CustomPainter {
+  const _SpaceBackdropPainter();
+
+  void _drawNebula(
+    Canvas canvas,
+    Size size,
+    Offset center,
+    double radius,
+    Color core,
+    Color haze,
+  ) {
+    final shader = RadialGradient(
+      colors: [core, haze, Colors.transparent],
+      stops: const [0, .42, 1],
+    ).createShader(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final background = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFF171844), Color(0xFF121B46), Color(0xFF090D28)],
+      ).createShader(rect);
+    canvas.drawRect(rect, background);
+
+    _drawNebula(
+      canvas,
+      size,
+      Offset(size.width * .12, size.height * .35),
+      size.width * .88,
+      const Color(0x245E3CC8),
+      const Color(0x164D36B5),
+    );
+    _drawNebula(
+      canvas,
+      size,
+      Offset(size.width * .94, size.height * .55),
+      size.width * .72,
+      const Color(0x203E91D8),
+      const Color(0x103778C1),
+    );
+    _drawNebula(
+      canvas,
+      size,
+      Offset(size.width * .47, size.height * .98),
+      size.width * .74,
+      const Color(0x1AD4568E),
+      const Color(0x10BD4D78),
+    );
+
+    // Thin, low contrast nebula ribbons add depth without busying the playfield.
+    final ribbonPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = size.width * .11
+      ..color = const Color(0x075C75D9);
+    final ribbon = Path()
+      ..moveTo(-size.width * .2, size.height * .42)
+      ..cubicTo(
+        size.width * .25,
+        size.height * .23,
+        size.width * .62,
+        size.height * .72,
+        size.width * 1.18,
+        size.height * .38,
+      );
+    canvas.drawPath(ribbon, ribbonPaint);
+
+    final secondRibbon = Path()
+      ..moveTo(-size.width * .15, size.height * .82)
+      ..cubicTo(
+        size.width * .3,
+        size.height * .61,
+        size.width * .73,
+        size.height * 1.08,
+        size.width * 1.15,
+        size.height * .76,
+      );
+    canvas.drawPath(
+      secondRibbon,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = size.width * .08
+        ..color = const Color(0x08A943C9),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpaceBackdropPainter oldDelegate) => false;
+}
+
+class _StarFieldPainter extends CustomPainter {
+  static final Paint _starPaint = Paint();
+  static final Paint _glowPaint = Paint();
+
+  _StarFieldPainter({
+    required this.stars,
+    required this.scale,
+    required this.height,
+    required this.cameraY,
+    required this.time,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
+
+  final List<_Star> stars;
+  final double scale;
+  final double height;
+  final double Function() cameraY;
+  final double Function() time;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frameTime = time();
+    final frameCameraY = cameraY();
+    for (final star in stars) {
+      final twinkle = math.sin(frameTime * 1.5 + star.phase);
+      final pulse = .72 + .28 * twinkle;
+      var y = (star.y - frameCameraY * star.depth) % height;
+      if (y < 0) y += height;
+      final alpha = (.38 + .48 * twinkle.abs()).clamp(0.0, 1.0).toDouble();
+      _starPaint.color =
+          (star.size > 1.25 ? const Color(0xFFDCD8FF) : const Color(0xFFB9C9FF))
+              .withValues(alpha: alpha);
+      final point = Offset(star.x * scale, y * scale);
+      if (star.size > 1.25) {
+        _glowPaint.color = const Color(0xFF9AAEFF)
+            .withValues(alpha: alpha * .12);
+        canvas.drawCircle(point, star.size * pulse * scale * 2.8, _glowPaint);
+      }
+      canvas.drawCircle(point, star.size * pulse * scale, _starPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StarFieldPainter oldDelegate) =>
+      oldDelegate.time != time ||
+      oldDelegate.cameraY != cameraY ||
+      oldDelegate.scale != scale ||
+      oldDelegate.height != height;
+}
+
+class _GameWorldPainter extends CustomPainter {
+  static final Paint _spritePaint = Paint()..filterQuality = FilterQuality.medium;
+  static final Paint _aimAlignedPaint = Paint()
+    ..color = _mint.withValues(alpha: .9);
+  static final Paint _aimIdlePaint = Paint()
+    ..color = Colors.white.withValues(alpha: .6);
+
+  static final Paint _effectRingPaint = Paint()..style = PaintingStyle.stroke;
+  static final Paint _effectSparkPaint = Paint();
+  static final Map<int, TextPainter> _bombCountdownStrokeCache = {};
+  static final Map<int, TextPainter> _bombCountdownFillCache = {};
+
+  static (TextPainter stroke, TextPainter fill) _getBombCountdownPainters(
+    int secondsLeft,
+    double fontSize,
+  ) {
+    final sizeBucket = (fontSize * 2).round();
+    final key = secondsLeft * 10000 + sizeBucket;
+    final actualSize = sizeBucket / 2.0;
+    final fillColor = secondsLeft == 1
+        ? const Color(0xFFFF4D4D)
+        : (secondsLeft == 2
+              ? const Color(0xFFFF9F1C)
+              : const Color(0xFFFFD60A));
+    final stroke = _bombCountdownStrokeCache.putIfAbsent(
+      key,
+      () => TextPainter(
+        text: TextSpan(
+          text: '$secondsLeft',
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            fontSize: actualSize,
+            fontWeight: FontWeight.w900,
+            height: 1,
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = actualSize * .20
+              ..color = const Color(0xFF082F91),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(),
+    );
+    final fill = _bombCountdownFillCache.putIfAbsent(
+      key,
+      () => TextPainter(
+        text: TextSpan(
+          text: '$secondsLeft',
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            fontSize: actualSize,
+            fontWeight: FontWeight.w900,
+            height: 1,
+            color: fillColor,
+            shadows: const [
+              Shadow(
+                color: Color(0xCC041036),
+                offset: Offset(0, 3),
+                blurRadius: 4,
+              ),
+            ],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(),
+    );
+    return (stroke, fill);
+  }
+
+  _GameWorldPainter({
+    required this.planets,
+    required this.astronaut,
+    required this.catchEffects,
+    required this.trailDots,
+    required this.cameraY,
+    required this.time,
+    required this.scale,
+    required this.virtualWidth,
+    required this.worldHeight,
+    required this.isGameOver,
+    required this.isAligned,
+    required this.astronautSize,
+    required this.astronautPositionOnPlanet,
+    required this.planetAssets,
+    required this.bombFrames,
+    required this.bombExplodingPlanet,
+    required this.bombExplodeAge,
+    required this.planetSurfaceFactors,
+    required this.powerupAssets,
+    required this.poses,
+    required this.decodedSprites,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
+
+  final List<_Planet> Function() planets;
+  final _Astronaut? Function() astronaut;
+  final List<_CatchEffect> Function() catchEffects;
+  final List<_TrailDot> Function() trailDots;
+  final double Function() cameraY;
+  final double Function() time;
+  final double scale;
+  final double virtualWidth;
+  final double worldHeight;
+  final bool Function() isGameOver;
+  final bool Function() isAligned;
+  final double Function(double planetRadius) astronautSize;
+  final Offset Function(_Planet planet, double angle) astronautPositionOnPlanet;
+  final List<String> planetAssets;
+  final List<String> bombFrames;
+  final _Planet? Function() bombExplodingPlanet;
+  final double Function() bombExplodeAge;
+  final List<double> planetSurfaceFactors;
+  final Map<int, String> powerupAssets;
+  final Map<String, String> poses;
+  final Map<String, ui.Image> decodedSprites;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frameCameraY = cameraY();
+    final frameTime = time();
+    final currentAstronautRef = astronaut();
+    final explodingPlanet = bombExplodingPlanet();
+    final explodeAge = bombExplodeAge();
+    final viewportWidth = virtualWidth * scale;
+    final viewportHeight = worldHeight * scale;
+
+    for (final planet in planets()) {
+      final spriteSize = planet.radius * 2.42 * planet.visualScale * scale;
+      var screenX = planet.x * scale;
+      var screenY = (planet.y - frameCameraY) * scale;
+      final fullExtent = spriteSize * .71;
+      if (screenX + fullExtent < 0 ||
+          screenX - fullExtent > viewportWidth ||
+          screenY + fullExtent < 0 ||
+          screenY - fullExtent > viewportHeight) {
+        continue;
+      }
+      final isOccupiedBomb =
+          planet.type == _PlanetType.bomb &&
+          currentAstronautRef != null &&
+          identical(planet, currentAstronautRef.planet) &&
+          currentAstronautRef.mode == _AstronautState.stand;
+      final isExplodingBomb = identical(planet, explodingPlanet);
+
+      String assetKey = planetAssets[planet.artIndex];
+      var drawSize = spriteSize;
+      if (isExplodingBomb) {
+        final t = (explodeAge / 0.55).clamp(0.0, 1.0);
+        final bombFrameIdx = t < 0.33 ? 3 : (t < 0.66 ? 4 : 5);
+        assetKey = bombFrames[bombFrameIdx];
+        drawSize = spriteSize * (1.05 + 0.32 * t);
+      } else if (isOccupiedBomb) {
+        final t = planet.bombTimer;
+        if (t <= 0.8) {
+          screenX += math.sin(frameTime * 48.0) * 2.2 * scale;
+          screenY += math.cos(frameTime * 53.0) * 1.8 * scale;
+        }
+      }
+
+      final img = decodedSprites[assetKey];
+      if (img == null) continue;
+      final src = Rect.fromLTWH(
+        0,
+        0,
+        img.width.toDouble(),
+        img.height.toDouble(),
+      );
+      final dst = Rect.fromCenter(
+        center: Offset.zero,
+        width: drawSize,
+        height: drawSize,
+      );
+      canvas.save();
+      canvas.translate(screenX, screenY);
+      canvas.rotate(planet.rotation);
+      canvas.drawImageRect(img, src, dst, _spritePaint);
+      canvas.restore();
+
+      if (isOccupiedBomb) {
+        final secondsLeft = planet.bombTimer.ceil().clamp(1, 3);
+        final secFrac = (planet.bombTimer - (secondsLeft - 1)).clamp(0.0, 1.0);
+        final popScale = 1.0 + 0.22 * math.pow(secFrac, 2).toDouble();
+        final (strokeTp, fillTp) = _getBombCountdownPainters(
+          secondsLeft,
+          34.0 * scale,
+        );
+        canvas.save();
+        canvas.translate(screenX, screenY);
+        canvas.scale(popScale);
+        final textOffset = Offset(-fillTp.width / 2, -fillTp.height / 2);
+        strokeTp.paint(canvas, textOffset);
+        fillTp.paint(canvas, textOffset);
+        canvas.restore();
+      }
+
+      if (planet.powerupMultiplier > 0 && !planet.powerupCollected) {
+        final starAsset = powerupAssets[planet.powerupMultiplier];
+        final starImg = starAsset == null ? null : decodedSprites[starAsset];
+        if (starImg != null) {
+          final surfaceRadius = planet.radius * planetSurfaceFactors[planet.artIndex];
+          final starDist = (surfaceRadius + 16.0) * scale;
+          final starAngle = planet.powerupAngle + planet.rotation;
+          final starX = screenX + math.cos(starAngle) * starDist;
+          final starY = screenY + math.sin(starAngle) * starDist;
+          final pulse = 1.0 + 0.06 * math.sin(frameTime * 4.5);
+          final starDrawSize = 42.0 * scale * pulse;
+          final starSrc = Rect.fromLTWH(
+            0,
+            0,
+            starImg.width.toDouble(),
+            starImg.height.toDouble(),
+          );
+          final starDst = Rect.fromCenter(
+            center: Offset.zero,
+            width: starDrawSize,
+            height: starDrawSize,
+          );
+          canvas.save();
+          canvas.translate(starX, starY);
+          canvas.rotate(starAngle + math.pi / 2);
+          canvas.drawImageRect(starImg, starSrc, starDst, _spritePaint);
+          canvas.restore();
+        }
+      }
+    }
+
+    for (final dot in trailDots()) {
+      final t = (dot.age / _TrailDot.duration).clamp(0.0, 1.0);
+      final alpha = (1 - t) * 0.78;
+      final r = (8.5 * (1 - t * 0.75)) * scale;
+      _effectSparkPaint.color =
+          (t < 0.45 ? const Color(0xFF47C5FF) : const Color(0xFF8CE0CD))
+              .withValues(alpha: alpha);
+      canvas.drawCircle(
+        Offset(dot.x * scale, (dot.y - frameCameraY) * scale),
+        r,
+        _effectSparkPaint,
+      );
+    }
+
+    final currentAstronaut = currentAstronautRef;
+    if (currentAstronaut == null || explodingPlanet != null) return;
+
+    if (currentAstronaut.mode == _AstronautState.stand) {
+      final aimPaint = isAligned() ? _aimAlignedPaint : _aimIdlePaint;
+      for (var i = 1; i <= 9; i++) {
+        final distance = currentAstronaut.planet.radius + 14 + i * 20;
+        final x =
+            (currentAstronaut.planet.x +
+                math.cos(currentAstronaut.angle) * distance) *
+            scale;
+        final y =
+            (currentAstronaut.planet.y +
+                math.sin(currentAstronaut.angle) * distance -
+                frameCameraY) *
+            scale;
+        canvas.drawCircle(Offset(x, y), 2.2 * scale, aimPaint);
+      }
+
+      final pos = astronautPositionOnPlanet(
+        currentAstronaut.planet,
+        currentAstronaut.angle,
+      );
+      _drawAstronaut(
+        canvas,
+        x: pos.dx,
+        y: pos.dy,
+        frameCameraY: frameCameraY,
+        angle: currentAstronaut.angle,
+        widgetSize: astronautSize(currentAstronaut.planet.radius) * scale,
+        pose: 'orbit',
+      );
+    } else {
+      final pose = isGameOver() ? 'miss' : 'orbit';
+      _drawAstronaut(
+        canvas,
+        x: currentAstronaut.x,
+        y: currentAstronaut.y,
+        frameCameraY: frameCameraY,
+        angle: math.atan2(currentAstronaut.vy, currentAstronaut.vx),
+        widgetSize: astronautSize(currentAstronaut.planet.radius) * scale,
+        pose: pose,
+      );
+    }
+
+    for (final effect in catchEffects()) {
+      final t = (effect.age / _CatchEffect.duration).clamp(0.0, 1.0);
+      final ease = 1 - math.pow(1 - t, 3).toDouble();
+      final alpha = (1 - t).clamp(0.0, 1.0);
+      final ex = effect.x * scale;
+      final ey = (effect.y - frameCameraY) * scale;
+
+      final isBlast = effect.multiplier < 0;
+      _effectRingPaint
+        ..color = (isBlast ? const Color(0xFFFF3B30) : const Color(0xFF47C5FF))
+            .withValues(alpha: alpha * .9)
+        ..strokeWidth = ((isBlast ? 6.0 : 4.0) * (1 - t * .6)) * scale;
+      canvas.drawCircle(
+        Offset(ex, ey),
+        ((isBlast ? 20 : 14) + ease * (isBlast ? 84 : 44)) * scale,
+        _effectRingPaint,
+      );
+
+      for (var i = 0; i < 10; i++) {
+        final angle = i * (math.pi * 2 / 10);
+        final dist = (10 + ease * (isBlast ? 78 : 42)) * scale;
+        final sx = ex + math.cos(angle) * dist;
+        final sy = ey + math.sin(angle) * dist;
+        _effectSparkPaint.color =
+            (isBlast
+                    ? (i.isEven
+                          ? const Color(0xFFFF6B00)
+                          : const Color(0xFFFFD60A))
+                    : (i.isEven
+                          ? const Color(0xFFFFC83D)
+                          : const Color(0xFF8CE0CD)))
+                .withValues(alpha: alpha);
+        canvas.drawCircle(
+          Offset(sx, sy),
+          (3.2 * (1 - t * .5)) * scale,
+          _effectSparkPaint,
+        );
+      }
+    }
+  }
+
+  void _drawAstronaut(
+    Canvas canvas, {
+    required double x,
+    required double y,
+    required double frameCameraY,
+    required double angle,
+    required double widgetSize,
+    required String pose,
+  }) {
+    final asset = poses[pose] ?? poses['orbit']!;
+    final img = decodedSprites[asset];
+    if (img == null) return;
+
+    final boxW = widgetSize * .62;
+    final imgAspect = img.width / img.height;
+    final fittedW = boxW;
+    final fittedH = boxW / imgAspect;
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      img.width.toDouble(),
+      img.height.toDouble(),
+    );
+    final dst = Rect.fromCenter(
+      center: Offset.zero,
+      width: fittedW,
+      height: fittedH,
+    );
+
+    canvas.save();
+    canvas.translate(x * scale, (y - frameCameraY) * scale);
+    canvas.rotate(angle + math.pi / 2);
+    canvas.drawImageRect(img, src, dst, _spritePaint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _GameWorldPainter oldDelegate) =>
+      oldDelegate.scale != scale || oldDelegate.worldHeight != worldHeight;
+}

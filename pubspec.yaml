@@ -1,0 +1,35 @@
+name: orbit_hop
+description: A cheerful one-tap orbital hopping game.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.3
+
+dependencies:
+  audioplayers: ^6.8.1
+  flutter:
+    sdk: flutter
+  shared_preferences: 2.5.4
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - astronaut.png
+    - sprites/
+    - planets/
+    - sounds/
+  fonts:
+    - family: OrbitRoboto
+      fonts:
+        - asset: fonts/roboto-regular.ttf
+          weight: 400
+        - asset: fonts/roboto-medium.ttf
+          weight: 500
+        - asset: fonts/roboto-bold.ttf
+          weight: 700
+        - asset: fonts/roboto-black.ttf
+          weight: 900

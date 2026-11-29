@@ -40,7 +40,7 @@ class OrbitHopApp extends StatelessWidget {
   }
 }
 
-enum _Screen { home, playing, paused, over }
+enum _Screen { splash, home, playing, paused, over }
 
 enum _AstronautState { stand, fly }
 
@@ -228,7 +228,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   final _FrameSignal _frameNotifier = _FrameSignal();
   late final Ticker _ticker;
 
-  _Screen _screen = _Screen.home;
+  _Screen _screen = _Screen.splash;
+  double _loadProgress = 0.0; // 0.0 → 1.0 for splash progress bar
   List<_Planet> _planets = [];
   _Astronaut? _astronaut;
   Duration? _lastTick;
@@ -291,6 +292,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     );
     _loadBest();
     _seedStars();
+    unawaited(_runSplash());
   }
 
   @override
@@ -570,6 +572,28 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     } catch (_) {
       // The game remains playable if local storage is unavailable.
     }
+  }
+
+  // ── Splash Screen ───────────────────────────────────────────────────────────
+
+  Future<void> _runSplash() async {
+    // Simulate loading progress over ~2.4 s while real assets load in bg.
+    // We step through 0→100 in smooth increments so it feels alive.
+    const totalMs = 2400;
+    const steps = 80;
+    const stepMs = totalMs ~/ steps;
+    for (int i = 1; i <= steps; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: stepMs));
+      if (!mounted) return;
+      // Progress from 0 → 0.97 during the loop, then snap to 1.0 after
+      setState(() => _loadProgress = i / steps * 0.97);
+    }
+    // Final burst to 100 %
+    if (!mounted) return;
+    setState(() => _loadProgress = 1.0);
+    await Future<void>.delayed(const Duration(milliseconds: 280));
+    if (!mounted) return;
+    setState(() => _screen = _Screen.home);
   }
 
   void _seedStars() {
@@ -941,7 +965,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         : ((elapsed - previous).inMicroseconds / 1000000)
               .clamp(0.0, .05)
               .toDouble();
-    if (_screen == _Screen.playing || _screen == _Screen.home) {
+    if (_screen == _Screen.playing || _screen == _Screen.home || _screen == _Screen.splash) {
       _time += dt;
       if (_screen == _Screen.playing) _update(dt);
       if (mounted) {
@@ -1200,7 +1224,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         ),
                       ),
                     ),
-                    if (_screen != _Screen.home)
+                    if (_screen != _Screen.home && _screen != _Screen.splash)
                       Positioned.fill(
                         child: IgnorePointer(
                           child: RepaintBoundary(
@@ -1249,6 +1273,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     if (_screen == _Screen.home) _homeScreen(),
                     if (_screen == _Screen.paused) _pauseScreen(),
                     if (_screen == _Screen.over) _gameOverScreen(),
+                    if (_screen == _Screen.splash) _splashScreen(),
                   ],
                 ),
               );
@@ -1508,6 +1533,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
             );
           },
         ),
+      ),
+    );
+  }
+
+  // ── Splash Screen Widget ────────────────────────────────────────────────────
+
+  Widget _splashScreen() {
+    return Positioned.fill(
+      child: _SplashScreenWidget(
+        progress: _loadProgress,
       ),
     );
   }
@@ -2763,4 +2798,385 @@ class _GameWorldPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _GameWorldPainter oldDelegate) =>
       oldDelegate.scale != scale || oldDelegate.worldHeight != worldHeight;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SPLASH SCREEN
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _SplashScreenWidget extends StatefulWidget {
+  const _SplashScreenWidget({required this.progress});
+  final double progress;
+
+  @override
+  State<_SplashScreenWidget> createState() => _SplashScreenWidgetState();
+}
+
+class _SplashScreenWidgetState extends State<_SplashScreenWidget>
+    with TickerProviderStateMixin {
+  late final AnimationController _orbitCtrl;
+  late final AnimationController _floatCtrl;
+  late final AnimationController _fadeInCtrl;
+  late final Animation<double> _orbitAngle;
+  late final Animation<double> _floatY;
+  late final Animation<double> _fadeIn;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _fadeInCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    )..forward();
+    _fadeIn = CurvedAnimation(parent: _fadeInCtrl, curve: Curves.easeOut);
+
+    _orbitCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..repeat();
+    _orbitAngle = Tween<double>(begin: 0, end: math.pi * 2).animate(_orbitCtrl);
+
+    _floatCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+    _floatY = Tween<double>(begin: -6, end: 6).animate(
+      CurvedAnimation(parent: _floatCtrl, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _orbitCtrl.dispose();
+    _floatCtrl.dispose();
+    _fadeInCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _fadeIn,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final h = constraints.maxHeight;
+          final astronautSize = w * 0.42;
+          final moonSize = w * 0.75;
+          final barWidth = w * 0.72;
+
+          return DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(0, -0.3),
+                radius: 1.0,
+                colors: [Color(0xFF1A2255), Color(0xFF090F29)],
+              ),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // ── Scattered asteroids ─────────────────────────────────
+                ..._buildAsteroids(w, h),
+
+                // ── Moon at bottom ──────────────────────────────────────
+                Positioned(
+                  bottom: -moonSize * 0.38,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Image.asset(
+                      'planets/planet_1.png',
+                      width: moonSize,
+                      height: moonSize,
+                      filterQuality: FilterQuality.high,
+                      errorBuilder: (context, e, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+
+                // ── Orbit glow trail ────────────────────────────────────
+                AnimatedBuilder(
+                  animation: _orbitAngle,
+                  builder: (context, _) => CustomPaint(
+                    size: Size(astronautSize * 1.6, astronautSize * 0.55),
+                    painter: _OrbitTrailPainter(angle: _orbitAngle.value),
+                  ),
+                ),
+
+                // ── Astronaut floating ──────────────────────────────────
+                AnimatedBuilder(
+                  animation: Listenable.merge([_floatY, _orbitAngle]),
+                  builder: (context, _) {
+                    return Transform.translate(
+                      offset: Offset(0, _floatY.value - h * 0.04),
+                      child: Image.asset(
+                        'sprites/01-idle.png',
+                        width: astronautSize,
+                        height: astronautSize,
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (context, e, _) => const SizedBox.shrink(),
+                      ),
+                    );
+                  },
+                ),
+
+                // ── ORBIT HOP logo ──────────────────────────────────────
+                Positioned(
+                  top: h * 0.06,
+                  left: 0,
+                  right: 0,
+                  child: Image.asset(
+                    'sprites/orbit-hop-home-clean.png',
+                    width: w * 0.78,
+                    height: h * 0.30,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                    errorBuilder: (context, e, _) => _FallbackLogo(width: w * 0.78),
+                  ),
+                ),
+
+                // ── Loading bar + text ──────────────────────────────────
+                Positioned(
+                  bottom: h * 0.12,
+                  left: 0,
+                  right: 0,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // "Loading..." text
+                      Text(
+                        'Loading...',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: w * 0.055,
+                          fontWeight: FontWeight.w700,
+                          shadows: const [
+                            Shadow(
+                              color: Color(0x88000000),
+                              offset: Offset(0, 2),
+                              blurRadius: 6,
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: h * 0.016),
+                      // Progress bar
+                      SizedBox(
+                        width: barWidth,
+                        height: h * 0.030,
+                        child: _SplashProgressBar(
+                          progress: widget.progress,
+                          barWidth: barWidth,
+                        ),
+                      ),
+                      SizedBox(height: h * 0.012),
+                      // Percentage text
+                      Text(
+                        '${(widget.progress * 100).round()}%',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: w * 0.042,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  List<Widget> _buildAsteroids(double w, double h) {
+    // Static asteroid positions relative to screen (normalized 0–1)
+    const positions = [
+      (0.08, 0.20, 0.09), // (x, y, size) normalized
+      (0.85, 0.18, 0.07),
+      (0.72, 0.30, 0.055),
+      (0.14, 0.42, 0.065),
+      (0.78, 0.50, 0.08),
+      (0.06, 0.62, 0.05),
+      (0.88, 0.65, 0.06),
+      (0.20, 0.78, 0.055),
+    ];
+    return positions
+        .map(
+          (p) => Positioned(
+            left: p.$1 * w - (p.$3 * w * 0.5),
+            top: p.$2 * h - (p.$3 * w * 0.5),
+            child: Image.asset(
+              'planets/planet_1.png',
+              width: p.$3 * w,
+              height: p.$3 * w,
+              color: const Color(0xFF8B7355),
+              colorBlendMode: BlendMode.multiply,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (context, e, _) => const SizedBox.shrink(),
+            ),
+          ),
+        )
+        .toList();
+  }
+}
+
+// ── Orbit trail painter ────────────────────────────────────────────────────
+
+class _OrbitTrailPainter extends CustomPainter {
+  _OrbitTrailPainter({required this.angle});
+  final double angle;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final rx = size.width / 2;
+    final ry = size.height / 2;
+
+    // Glow ellipse
+    final glowPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.height * 0.18
+      ..color = const Color(0x1833AAFF)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    canvas.drawOval(Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2), glowPaint);
+
+    // Core orbit arc
+    const arcLen = math.pi * 1.6;
+    final arcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.height * 0.09
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        startAngle: angle,
+        endAngle: angle + arcLen,
+        colors: const [Color(0x0033CCFF), Color(0xFF33CCFF), Color(0x0033CCFF)],
+      ).createShader(Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2));
+    final path = Path()..addOval(Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2));
+    final metrics = path.computeMetrics().first;
+    final totalLen = metrics.length;
+    final startFraction = (angle / (math.pi * 2)) % 1.0;
+    final start = startFraction * totalLen;
+    final drawLen = (arcLen / (math.pi * 2)) * totalLen;
+    final extracted = metrics.extractPath(start, (start + drawLen).clamp(0, totalLen));
+    canvas.drawPath(extracted, arcPaint);
+
+    // Bright dot at the arc tip
+    final tipFraction = ((angle + arcLen / 2) / (math.pi * 2)) % 1.0;
+    final tipLen = tipFraction * totalLen;
+    final tipPos = metrics.getTangentForOffset(tipLen.clamp(0, totalLen))?.position;
+    if (tipPos != null) {
+      canvas.drawCircle(
+        tipPos,
+        size.height * 0.14,
+        Paint()..color = const Color(0xFFAAEEFF),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OrbitTrailPainter old) => old.angle != angle;
+}
+
+// ── Smooth progress bar ────────────────────────────────────────────────────
+
+class _SplashProgressBar extends StatelessWidget {
+  const _SplashProgressBar({required this.progress, required this.barWidth});
+  final double progress;
+  final double barWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final h = c.maxHeight;
+        final r = h / 2;
+        return Stack(
+          children: [
+            // Track
+            Container(
+              width: barWidth,
+              height: h,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(r),
+                color: const Color(0x33FFFFFF),
+                border: Border.all(color: const Color(0x55FFFFFF), width: 1.5),
+              ),
+            ),
+            // Fill
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: barWidth * progress.clamp(0.0, 1.0),
+              height: h,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(r),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFFB800), Color(0xFFFF8C00)],
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x88FF9900),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+            ),
+            // Shine highlight
+            Positioned(
+              top: h * 0.08,
+              left: 4,
+              right: barWidth * (1 - progress.clamp(0.0, 1.0)) + 4,
+              height: h * 0.35,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(r),
+                  color: Colors.white.withValues(alpha: 0.28),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ── Fallback logo text if asset not loaded ─────────────────────────────────
+
+class _FallbackLogo extends StatelessWidget {
+  const _FallbackLogo({required this.width});
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final fs = width * 0.18;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'ORBIT',
+          style: TextStyle(
+            fontSize: fs,
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+            letterSpacing: 2,
+          ),
+        ),
+        Text(
+          'HOP',
+          style: TextStyle(
+            fontSize: fs * 1.2,
+            fontWeight: FontWeight.w900,
+            color: const Color(0xFFFFCC00),
+            letterSpacing: 2,
+          ),
+        ),
+      ],
+    );
+  }
 }

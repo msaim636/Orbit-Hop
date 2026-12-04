@@ -229,7 +229,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   late final Ticker _ticker;
 
   _Screen _screen = _Screen.splash;
-  double _loadProgress = 0.0; // 0.0 → 1.0 for splash progress bar
+  final ValueNotifier<bool> _assetsReadyNotifier = ValueNotifier<bool>(false);
   List<_Planet> _planets = [];
   _Astronaut? _astronaut;
   Duration? _lastTick;
@@ -292,7 +292,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     );
     _loadBest();
     _seedStars();
-    unawaited(_runSplash());
   }
 
   @override
@@ -304,6 +303,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _scoreNotifier.dispose();
     _autoHopsNotifier.dispose();
     _showTapHintNotifier.dispose();
+    _assetsReadyNotifier.dispose();
     unawaited(_bgmPlayer.dispose());
     unawaited(_freezeLoopPlayer.dispose());
     unawaited(_mysteryLoopPlayer.dispose());
@@ -365,7 +365,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     unawaited(_freezeLoopPlayer.setReleaseMode(ReleaseMode.loop));
     unawaited(_freezeLoopPlayer.setVolume(0.8));
     unawaited(
-      _freezeLoopPlayer.setSource(AssetSource('sounds/freeze.mp3')).catchError((_) {}),
+      _freezeLoopPlayer
+          .setSource(AssetSource('sounds/freeze.mp3'))
+          .catchError((_) {}),
     );
 
     _mysteryLoopPlayer = AudioPlayer()..audioCache = sharedCache;
@@ -373,7 +375,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     unawaited(_mysteryLoopPlayer.setReleaseMode(ReleaseMode.loop));
     unawaited(_mysteryLoopPlayer.setVolume(0.8));
     unawaited(
-      _mysteryLoopPlayer.setSource(AssetSource('sounds/mystery.mp3')).catchError((_) {}),
+      _mysteryLoopPlayer
+          .setSource(AssetSource('sounds/mystery.mp3'))
+          .catchError((_) {}),
     );
 
     for (final asset in _sfxAssets) {
@@ -381,9 +385,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       unawaited(player.setAudioContext(_sfxAudioContext));
       unawaited(player.setPlayerMode(PlayerMode.lowLatency));
       unawaited(player.setReleaseMode(ReleaseMode.stop));
-      unawaited(
-        player.setSource(AssetSource(asset)).catchError((_) {}),
-      );
+      unawaited(player.setSource(AssetSource(asset)).catchError((_) {}));
       _sfxPlayers[asset] = player;
     }
   }
@@ -498,6 +500,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     super.didChangeDependencies();
     if (_assetsPrecached) return;
     _assetsPrecached = true;
+    final precacheFutures = <Future<void>>[];
     for (final asset in [
       ..._planetAssets,
       ..._bombFrames,
@@ -512,9 +515,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           : isPose
           ? ResizeImage(AssetImage(asset), width: 320, height: 440)
           : AssetImage(asset);
-      unawaited(precacheImage(provider, context));
+      precacheFutures.add(precacheImage(provider, context).catchError((_) {}));
     }
-    unawaited(_decodeGameSprites());
+    unawaited(
+      Future.wait([Future.wait(precacheFutures), _decodeGameSprites()])
+          .whenComplete(() {
+            if (mounted) {
+              _assetsReadyNotifier.value = true;
+            }
+          }),
+    );
   }
 
   @override
@@ -572,28 +582,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     } catch (_) {
       // The game remains playable if local storage is unavailable.
     }
-  }
-
-  // ── Splash Screen ───────────────────────────────────────────────────────────
-
-  Future<void> _runSplash() async {
-    // Simulate loading progress over ~2.4 s while real assets load in bg.
-    // We step through 0→100 in smooth increments so it feels alive.
-    const totalMs = 2400;
-    const steps = 80;
-    const stepMs = totalMs ~/ steps;
-    for (int i = 1; i <= steps; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: stepMs));
-      if (!mounted) return;
-      // Progress from 0 → 0.97 during the loop, then snap to 1.0 after
-      setState(() => _loadProgress = i / steps * 0.97);
-    }
-    // Final burst to 100 %
-    if (!mounted) return;
-    setState(() => _loadProgress = 1.0);
-    await Future<void>.delayed(const Duration(milliseconds: 280));
-    if (!mounted) return;
-    setState(() => _screen = _Screen.home);
   }
 
   void _seedStars() {
@@ -682,7 +670,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       direction: previous == null ? 1 : -previous.direction,
       artIndex: artIndex,
       type: type,
-      mysteryMode: _random.nextInt(2),
+      mysteryMode: _random.nextInt(5),
       mysteryPhase: _random.nextDouble() * math.pi * 2,
     );
     if (index == _nextPowerupPlanetIndex) {
@@ -770,6 +758,20 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _trailEmitAccum = 0;
   }
 
+  void _collectPowerup(_Planet planet, Offset starPos) {
+    planet.powerupCollected = true;
+    _autoHopsRemaining += planet.powerupMultiplier;
+    _autoHopsNotifier.value = _autoHopsRemaining;
+    _playSfx('sounds/powerup.mp3', volume: 0.9);
+    _catchEffects.add(
+      _CatchEffect(
+        x: starPos.dx,
+        y: starPos.dy,
+        multiplier: planet.powerupMultiplier,
+      ),
+    );
+  }
+
   void _landOn(_Planet planet) {
     final astronaut = _astronaut!;
     final oldPlanet = astronaut.planet;
@@ -795,17 +797,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       if (angleDiff > math.pi) angleDiff -= math.pi * 2;
       if (angleDiff < -math.pi) angleDiff += math.pi * 2;
       if (dx * dx + dy * dy <= 38 * 38 || angleDiff.abs() <= 0.72) {
-        planet.powerupCollected = true;
-        _autoHopsRemaining += planet.powerupMultiplier;
-        _autoHopsNotifier.value = _autoHopsRemaining;
-        _playSfx('sounds/powerup.mp3', volume: 0.9);
-        _catchEffects.add(
-          _CatchEffect(
-            x: starPos.dx,
-            y: starPos.dy,
-            multiplier: planet.powerupMultiplier,
-          ),
-        );
+        _collectPowerup(planet, starPos);
       }
     }
     switch (planet.type) {
@@ -965,7 +957,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         : ((elapsed - previous).inMicroseconds / 1000000)
               .clamp(0.0, .05)
               .toDouble();
-    if (_screen == _Screen.playing || _screen == _Screen.home || _screen == _Screen.splash) {
+    if (_screen == _Screen.playing ||
+        _screen == _Screen.home ||
+        _screen == _Screen.splash) {
       _time += dt;
       if (_screen == _Screen.playing) _update(dt);
       if (mounted) {
@@ -1003,8 +997,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       final isOccupied =
           astronaut.mode == _AstronautState.stand &&
           identical(planet, astronaut.planet);
+      var speedScale = planet.type == _PlanetType.freeze ? 0.45 : 1.0;
+      var directionScale = 1;
       if (planet.type == _PlanetType.mystery && isOccupied) {
         planet.mysteryActiveTime += dt;
+        final t = planet.mysteryActiveTime;
         final sideMargin = planet.radius * 2.42 * .71 + 8;
         final minX = sideMargin;
         final maxX = _virtualWidth - sideMargin;
@@ -1013,22 +1010,46 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         final startPhase = math.asin(
           ((planet.baseX - midX) / amp).clamp(-1.0, 1.0),
         );
-        if (planet.mysteryMode == 0) {
-          planet.x = midX +
-              math.sin(startPhase + planet.mysteryActiveTime * 2.1) * amp;
-        } else {
-          planet.x = (midX +
-                  math.sin(startPhase + planet.mysteryActiveTime * 3.2) * amp +
-                  math.sin(planet.mysteryActiveTime * 28.0) * 8.0)
-              .clamp(minX, maxX)
-              .toDouble();
-          planet.y =
-              planet.baseY + math.cos(planet.mysteryActiveTime * 31.0) * 5.0;
+        switch (planet.mysteryMode) {
+          case 0:
+            // Smooth horizontal glide
+            planet.x = midX + math.sin(startPhase + t * 2.1) * amp;
+            break;
+          case 1:
+            // Fast erratic shake + glide
+            planet.x =
+                (midX +
+                        math.sin(startPhase + t * 3.2) * amp +
+                        math.sin(t * 28.0) * 8.0)
+                    .clamp(minX, maxX)
+                    .toDouble();
+            planet.y = planet.baseY + math.cos(t * 31.0) * 5.0;
+            break;
+          case 2:
+            // Reverse / ping-pong spin direction every ~1.1s
+            directionScale = (t / 1.1).floor().isEven ? 1 : -1;
+            planet.x =
+                (planet.baseX + math.sin(t * 2.6) * 28.0)
+                    .clamp(minX, maxX)
+                    .toDouble();
+            break;
+          case 3:
+            // Figure-8 / infinity loop motion
+            planet.x =
+                (midX + math.sin(startPhase + t * 1.8) * (amp * 0.78))
+                    .clamp(minX, maxX)
+                    .toDouble();
+            planet.y = planet.baseY + math.sin(t * 3.6) * 30.0;
+            break;
+          default:
+            // Turbo speed surge (1.0x -> 2.25x) with gentle vertical bob
+            speedScale = 1.0 + 1.25 * (0.5 + 0.5 * math.sin(t * 4.2));
+            planet.y = planet.baseY + math.sin(t * 2.4) * 18.0;
+            break;
         }
       }
-      final speedScale = planet.type == _PlanetType.freeze ? 0.45 : 1.0;
       planet.angularVelocity = isOccupied
-          ? _rotationSpeed * speedScale * planet.direction
+          ? _rotationSpeed * speedScale * planet.direction * directionScale
           : 0;
       if (isOccupied) {
         planet.rotation += planet.angularVelocity * dt;
@@ -1092,29 +1113,23 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       for (var step = 0; step < collisionSteps; step++) {
         astronaut.x += astronaut.vx * dt / collisionSteps;
         astronaut.y += astronaut.vy * dt / collisionSteps;
+        _Planet? collision;
         for (final planet in _planets) {
+          if (identical(planet, astronaut.lastPlanet)) continue;
           if (planet.powerupMultiplier > 0 && !planet.powerupCollected) {
             final starPos = _powerupPosition(planet);
             final sdx = astronaut.x - starPos.dx;
             final sdy = astronaut.y - starPos.dy;
-            if (sdx * sdx + sdy * sdy <= 34 * 34) {
-              planet.powerupCollected = true;
-              _autoHopsRemaining += planet.powerupMultiplier;
-              _autoHopsNotifier.value = _autoHopsRemaining;
-              _playSfx('sounds/powerup.mp3', volume: 0.9);
-              _catchEffects.add(
-                _CatchEffect(
-                  x: starPos.dx,
-                  y: starPos.dy,
-                  multiplier: planet.powerupMultiplier,
-                ),
-              );
+            final touchRadius = math.max(
+              38.0,
+              21.0 + _astronautSize(planet.radius) * 0.35,
+            );
+            if (sdx * sdx + sdy * sdy <= touchRadius * touchRadius) {
+              _collectPowerup(planet, starPos);
+              collision = planet;
+              break;
             }
           }
-        }
-        _Planet? collision;
-        for (final planet in _planets) {
-          if (identical(planet, astronaut.lastPlanet)) continue;
           final dx = astronaut.x - planet.x;
           final dy = astronaut.y - planet.y;
           final landingDistance = _astronautStandDistance(planet);
@@ -1196,87 +1211,88 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   _scale = constraints.maxWidth / _virtualWidth;
                   _worldHeight = constraints.maxHeight / _scale;
                   return ClipRRect(
-                    borderRadius: BorderRadius.circular(
-                      isWideScreen ? 30 : 0,
-                    ),
-                child: Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: [
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: CustomPaint(
-                          isComplex: true,
-                          painter: const _SpaceBackdropPainter(),
-                        ),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(
-                          painter: _StarFieldPainter(
-                            stars: _stars,
-                            scale: _scale,
-                            height: _worldHeight,
-                            cameraY: () => _cameraY,
-                            time: () => _time,
-                            repaint: _frameNotifier,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_screen != _Screen.home && _screen != _Screen.splash)
-                      Positioned.fill(
-                        child: IgnorePointer(
+                    borderRadius: BorderRadius.circular(isWideScreen ? 30 : 0),
+                    child: Stack(
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        Positioned.fill(
                           child: RepaintBoundary(
                             child: CustomPaint(
                               isComplex: true,
-                              painter: _GameWorldPainter(
-                                planets: () => _planets,
-                                astronaut: () => _astronaut,
-                                catchEffects: () => _catchEffects,
-                                trailDots: () => _trailDots,
+                              painter: const _SpaceBackdropPainter(),
+                            ),
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _StarFieldPainter(
+                                stars: _stars,
+                                scale: _scale,
+                                height: _worldHeight,
                                 cameraY: () => _cameraY,
                                 time: () => _time,
-                                scale: _scale,
-                                virtualWidth: _virtualWidth,
-                                worldHeight: _worldHeight,
-                                isGameOver: () => _screen == _Screen.over,
-                                isAligned: () => _angleToNext().abs() < .2,
-                                astronautSize: _astronautSize,
-                                astronautPositionOnPlanet:
-                                    _astronautPositionOnPlanet,
-                                planetAssets: _planetAssets,
-                                bombFrames: _bombFrames,
-                                bombExplodingPlanet: () =>
-                                    _bombExplodingPlanet,
-                                bombExplodeAge: () => _bombExplodeAge,
-                                planetSurfaceFactors: _planetSurfaceFactors,
-                                powerupAssets: _powerupAssets,
-                                poses: _poses,
-                                decodedSprites: _decodedSprites,
                                 repaint: _frameNotifier,
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    if (_screen == _Screen.playing)
-                      Positioned.fill(
-                        child: Listener(
-                          behavior: HitTestBehavior.translucent,
-                          onPointerDown: (_) => _onTap(),
-                        ),
-                      ),
-                    if (_screen == _Screen.playing) _tapHint(),
-                    if (_screen == _Screen.playing) _gameHud(),
-                    if (_screen == _Screen.playing) _autoHopBadge(),
-                    if (_screen == _Screen.home) _homeScreen(),
-                    if (_screen == _Screen.paused) _pauseScreen(),
-                    if (_screen == _Screen.over) _gameOverScreen(),
-                    if (_screen == _Screen.splash) _splashScreen(),
-                  ],
-                ),
-              );
+                        if (_screen != _Screen.home &&
+                            _screen != _Screen.splash)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: RepaintBoundary(
+                                child: CustomPaint(
+                                  isComplex: true,
+                                  painter: _GameWorldPainter(
+                                    planets: () => _planets,
+                                    astronaut: () => _astronaut,
+                                    catchEffects: () => _catchEffects,
+                                    trailDots: () => _trailDots,
+                                    cameraY: () => _cameraY,
+                                    time: () => _time,
+                                    scale: _scale,
+                                    virtualWidth: _virtualWidth,
+                                    worldHeight: _worldHeight,
+                                    isGameOver: () => _screen == _Screen.over,
+                                    isAligned: () => _angleToNext().abs() < .2,
+                                    astronautSize: _astronautSize,
+                                    astronautPositionOnPlanet:
+                                        _astronautPositionOnPlanet,
+                                    planetAssets: _planetAssets,
+                                    bombFrames: _bombFrames,
+                                    bombExplodingPlanet: () =>
+                                        _bombExplodingPlanet,
+                                    bombExplodeAge: () => _bombExplodeAge,
+                                    planetSurfaceFactors: _planetSurfaceFactors,
+                                    powerupAssets: _powerupAssets,
+                                    poses: _poses,
+                                    decodedSprites: _decodedSprites,
+                                    repaint: _frameNotifier,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_screen == _Screen.playing)
+                          Positioned.fill(
+                            child: Listener(
+                              behavior: HitTestBehavior.translucent,
+                              onPointerDown: (_) => _onTap(),
+                            ),
+                          ),
+                        if (_screen == _Screen.playing) _tapHint(),
+                        if (_screen == _Screen.playing) _gameHud(),
+                        if (_screen == _Screen.playing) _autoHopBadge(),
+                        if (_screen == _Screen.home ||
+                            _screen == _Screen.splash)
+                          _homeScreen(),
+                        if (_screen == _Screen.paused) _pauseScreen(),
+                        if (_screen == _Screen.over) _gameOverScreen(),
+                        if (_screen == _Screen.splash) _splashScreen(),
+                      ],
+                    ),
+                  );
                 },
               ),
             ),
@@ -1472,30 +1488,30 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         width: size,
         height: size,
         child: Semantics(
-      button: true,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            _ensureBgmStarted();
-            _playSfx('sounds/click.mp3', volume: 0.8);
-            action();
-          },
-          customBorder: const CircleBorder(),
-          child: Ink(
-            decoration: const BoxDecoration(
-              image: DecorationImage(
-                image: AssetImage('sprites/ui-pause-clean.png'),
-                fit: BoxFit.contain,
-                filterQuality: FilterQuality.high,
+          button: true,
+          label: label,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () {
+                _ensureBgmStarted();
+                _playSfx('sounds/click.mp3', volume: 0.8);
+                action();
+              },
+              customBorder: const CircleBorder(),
+              child: Ink(
+                decoration: const BoxDecoration(
+                  image: DecorationImage(
+                    image: AssetImage('sprites/ui-pause-clean.png'),
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 
   Widget _tapHint() {
     final safeBottom = MediaQuery.paddingOf(context).bottom;
@@ -1542,7 +1558,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   Widget _splashScreen() {
     return Positioned.fill(
       child: _SplashScreenWidget(
-        progress: _loadProgress,
+        assetsReadyListenable: _assetsReadyNotifier,
+        onComplete: () {
+          if (!mounted || _screen != _Screen.splash) return;
+          setState(() => _screen = _Screen.home);
+        },
       ),
     );
   }
@@ -1687,11 +1707,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     );
   }
 
-  Widget _homePlayButton({required double width}) => _gamePillButton(
-    'PLAY',
-    _startGame,
-    width: width,
-  );
+  Widget _homePlayButton({required double width}) =>
+      _gamePillButton('PLAY', _startGame, width: width);
 
   Widget _settingsDialog() => Positioned.fill(
     child: GestureDetector(
@@ -2434,7 +2451,8 @@ class _StarFieldPainter extends CustomPainter {
 }
 
 class _GameWorldPainter extends CustomPainter {
-  static final Paint _spritePaint = Paint()..filterQuality = FilterQuality.medium;
+  static final Paint _spritePaint = Paint()
+    ..filterQuality = FilterQuality.medium;
   static final Paint _aimAlignedPaint = Paint()
     ..color = _mint.withValues(alpha: .9);
   static final Paint _aimIdlePaint = Paint()
@@ -2632,7 +2650,8 @@ class _GameWorldPainter extends CustomPainter {
         final starAsset = powerupAssets[planet.powerupMultiplier];
         final starImg = starAsset == null ? null : decodedSprites[starAsset];
         if (starImg != null) {
-          final surfaceRadius = planet.radius * planetSurfaceFactors[planet.artIndex];
+          final surfaceRadius =
+              planet.radius * planetSurfaceFactors[planet.artIndex];
           final starDist = (surfaceRadius + 16.0) * scale;
           final starAngle = planet.powerupAngle + planet.rotation;
           final starX = screenX + math.cos(starAngle) * starDist;
@@ -2805,8 +2824,13 @@ class _GameWorldPainter extends CustomPainter {
 // ═══════════════════════════════════════════════════════════════════════════
 
 class _SplashScreenWidget extends StatefulWidget {
-  const _SplashScreenWidget({required this.progress});
-  final double progress;
+  const _SplashScreenWidget({
+    required this.assetsReadyListenable,
+    required this.onComplete,
+  });
+
+  final ValueNotifier<bool> assetsReadyListenable;
+  final VoidCallback onComplete;
 
   @override
   State<_SplashScreenWidget> createState() => _SplashScreenWidgetState();
@@ -2814,174 +2838,156 @@ class _SplashScreenWidget extends StatefulWidget {
 
 class _SplashScreenWidgetState extends State<_SplashScreenWidget>
     with TickerProviderStateMixin {
-  late final AnimationController _orbitCtrl;
-  late final AnimationController _floatCtrl;
-  late final AnimationController _fadeInCtrl;
-  late final Animation<double> _orbitAngle;
-  late final Animation<double> _floatY;
-  late final Animation<double> _fadeIn;
+  late final AnimationController _progressCtrl;
+  late final AnimationController _ambientCtrl;
+  late final AnimationController _fadeOutCtrl;
+  bool _finishing = false;
+  bool _completed = false;
 
   @override
   void initState() {
     super.initState();
 
-    _fadeInCtrl = AnimationController(
+    _ambientCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 600),
-    )..forward();
-    _fadeIn = CurvedAnimation(parent: _fadeInCtrl, curve: Curves.easeOut);
-
-    _orbitCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2600),
+      duration: const Duration(milliseconds: 3600),
     )..repeat();
-    _orbitAngle = Tween<double>(begin: 0, end: math.pi * 2).animate(_orbitCtrl);
 
-    _floatCtrl = AnimationController(
+    _fadeOutCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat(reverse: true);
-    _floatY = Tween<double>(begin: -6, end: 6).animate(
-      CurvedAnimation(parent: _floatCtrl, curve: Curves.easeInOut),
+      duration: const Duration(milliseconds: 340),
+      value: 1.0,
     );
+
+    _progressCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    );
+
+    _progressCtrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed && !_finishing) {
+        _tryFinish();
+      }
+    });
+
+    widget.assetsReadyListenable.addListener(_onAssetsReady);
+
+    // Smoothly cruise to 94% while assets precache in parallel.
+    _progressCtrl
+        .animateTo(
+          0.94,
+          duration: const Duration(milliseconds: 2050),
+          curve: Curves.easeInOutCubic,
+        )
+        .then((_) {
+          if (!mounted) return;
+          _tryFinish();
+        });
+  }
+
+  void _onAssetsReady() {
+    if (widget.assetsReadyListenable.value &&
+        _progressCtrl.value >= 0.93 &&
+        !_finishing) {
+      _tryFinish();
+    }
+  }
+
+  Future<void> _tryFinish() async {
+    if (_finishing || !mounted) return;
+    if (!widget.assetsReadyListenable.value) return;
+    _finishing = true;
+
+    await _progressCtrl.animateTo(
+      1.0,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted) return;
+
+    // Hold briefly at 100% so the golden sparkle burst is clearly visible.
+    await Future<void>.delayed(const Duration(milliseconds: 340));
+    if (!mounted) return;
+
+    await _fadeOutCtrl.animateTo(
+      0.0,
+      duration: const Duration(milliseconds: 340),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted || _completed) return;
+    _completed = true;
+    widget.onComplete();
   }
 
   @override
   void dispose() {
-    _orbitCtrl.dispose();
-    _floatCtrl.dispose();
-    _fadeInCtrl.dispose();
+    widget.assetsReadyListenable.removeListener(_onAssetsReady);
+    _progressCtrl.dispose();
+    _ambientCtrl.dispose();
+    _fadeOutCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
     return FadeTransition(
-      opacity: _fadeIn,
+      opacity: _fadeOutCtrl,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final w = constraints.maxWidth;
           final h = constraints.maxHeight;
-          final astronautSize = w * 0.42;
-          final moonSize = w * 0.75;
-          final barWidth = w * 0.72;
+          final barWidth = (w * 0.82).clamp(260.0, 430.0).toDouble();
+          final barHeight = barWidth * (38.0 / 324.0);
+          final labelSize = (w * 0.070).clamp(22.0, 32.0).toDouble();
+          final percentSize = (w * 0.058).clamp(18.0, 26.0).toDouble();
 
           return DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(0, -0.3),
-                radius: 1.0,
-                colors: [Color(0xFF1A2255), Color(0xFF090F29)],
-              ),
-            ),
+            decoration: const BoxDecoration(color: Color(0xFF060C3B)),
             child: Stack(
-              alignment: Alignment.center,
+              fit: StackFit.expand,
               children: [
-                // ── Scattered asteroids ─────────────────────────────────
-                ..._buildAsteroids(w, h),
-
-                // ── Moon at bottom ──────────────────────────────────────
-                Positioned(
-                  bottom: -moonSize * 0.38,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Image.asset(
-                      'planets/planet_1.png',
-                      width: moonSize,
-                      height: moonSize,
-                      filterQuality: FilterQuality.high,
-                      errorBuilder: (context, e, _) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-
-                // ── Orbit glow trail ────────────────────────────────────
-                AnimatedBuilder(
-                  animation: _orbitAngle,
-                  builder: (context, _) => CustomPaint(
-                    size: Size(astronautSize * 1.6, astronautSize * 0.55),
-                    painter: _OrbitTrailPainter(angle: _orbitAngle.value),
-                  ),
-                ),
-
-                // ── Astronaut floating ──────────────────────────────────
-                AnimatedBuilder(
-                  animation: Listenable.merge([_floatY, _orbitAngle]),
-                  builder: (context, _) {
-                    return Transform.translate(
-                      offset: Offset(0, _floatY.value - h * 0.04),
-                      child: Image.asset(
-                        'sprites/01-idle.png',
-                        width: astronautSize,
-                        height: astronautSize,
-                        filterQuality: FilterQuality.high,
-                        errorBuilder: (context, e, _) => const SizedBox.shrink(),
-                      ),
-                    );
-                  },
-                ),
-
-                // ── ORBIT HOP logo ──────────────────────────────────────
-                Positioned(
-                  top: h * 0.06,
-                  left: 0,
-                  right: 0,
+                Positioned.fill(
                   child: Image.asset(
-                    'sprites/orbit-hop-home-clean.png',
-                    width: w * 0.78,
-                    height: h * 0.30,
-                    fit: BoxFit.contain,
+                    'sprites/splash-bg-clean.png',
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
                     filterQuality: FilterQuality.high,
-                    errorBuilder: (context, e, _) => _FallbackLogo(width: w * 0.78),
                   ),
                 ),
 
-                // ── Loading bar + text ──────────────────────────────────
+                // ── Loading... + golden progress bar + percentage ───────
                 Positioned(
-                  bottom: h * 0.12,
                   left: 0,
                   right: 0,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // "Loading..." text
-                      Text(
-                        'Loading...',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: w * 0.055,
-                          fontWeight: FontWeight.w700,
-                          shadows: const [
-                            Shadow(
-                              color: Color(0x88000000),
-                              offset: Offset(0, 2),
-                              blurRadius: 6,
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(height: h * 0.016),
-                      // Progress bar
-                      SizedBox(
-                        width: barWidth,
-                        height: h * 0.030,
-                        child: _SplashProgressBar(
-                          progress: widget.progress,
-                          barWidth: barWidth,
-                        ),
-                      ),
-                      SizedBox(height: h * 0.012),
-                      // Percentage text
-                      Text(
-                        '${(widget.progress * 100).round()}%',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: w * 0.042,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  bottom: math.max(safeBottom + 22, h * 0.070),
+                  child: AnimatedBuilder(
+                    animation: Listenable.merge([_progressCtrl, _ambientCtrl]),
+                    builder: (context, _) {
+                      final p = _progressCtrl.value.clamp(0.0, 1.0);
+                      final pct = (p * 100).round();
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _OutlinedSplashText(
+                            text: 'Loading...',
+                            fontSize: labelSize,
+                          ),
+                          SizedBox(height: h * 0.010),
+                          _SplashProgressBar(
+                            progress: p,
+                            barWidth: barWidth,
+                            barHeight: barHeight,
+                            sparklePhase: _ambientCtrl.value,
+                          ),
+                          SizedBox(height: h * 0.010),
+                          _OutlinedSplashText(
+                            text: '$pct%',
+                            fontSize: percentSize,
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],
@@ -2991,192 +2997,169 @@ class _SplashScreenWidgetState extends State<_SplashScreenWidget>
       ),
     );
   }
-
-  List<Widget> _buildAsteroids(double w, double h) {
-    // Static asteroid positions relative to screen (normalized 0–1)
-    const positions = [
-      (0.08, 0.20, 0.09), // (x, y, size) normalized
-      (0.85, 0.18, 0.07),
-      (0.72, 0.30, 0.055),
-      (0.14, 0.42, 0.065),
-      (0.78, 0.50, 0.08),
-      (0.06, 0.62, 0.05),
-      (0.88, 0.65, 0.06),
-      (0.20, 0.78, 0.055),
-    ];
-    return positions
-        .map(
-          (p) => Positioned(
-            left: p.$1 * w - (p.$3 * w * 0.5),
-            top: p.$2 * h - (p.$3 * w * 0.5),
-            child: Image.asset(
-              'planets/planet_1.png',
-              width: p.$3 * w,
-              height: p.$3 * w,
-              color: const Color(0xFF8B7355),
-              colorBlendMode: BlendMode.multiply,
-              filterQuality: FilterQuality.medium,
-              errorBuilder: (context, e, _) => const SizedBox.shrink(),
-            ),
-          ),
-        )
-        .toList();
-  }
 }
 
-// ── Orbit trail painter ────────────────────────────────────────────────────
+class _OutlinedSplashText extends StatelessWidget {
+  const _OutlinedSplashText({required this.text, required this.fontSize});
 
-class _OrbitTrailPainter extends CustomPainter {
-  _OrbitTrailPainter({required this.angle});
-  final double angle;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final rx = size.width / 2;
-    final ry = size.height / 2;
-
-    // Glow ellipse
-    final glowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.height * 0.18
-      ..color = const Color(0x1833AAFF)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-    canvas.drawOval(Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2), glowPaint);
-
-    // Core orbit arc
-    const arcLen = math.pi * 1.6;
-    final arcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.height * 0.09
-      ..strokeCap = StrokeCap.round
-      ..shader = SweepGradient(
-        startAngle: angle,
-        endAngle: angle + arcLen,
-        colors: const [Color(0x0033CCFF), Color(0xFF33CCFF), Color(0x0033CCFF)],
-      ).createShader(Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2));
-    final path = Path()..addOval(Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2));
-    final metrics = path.computeMetrics().first;
-    final totalLen = metrics.length;
-    final startFraction = (angle / (math.pi * 2)) % 1.0;
-    final start = startFraction * totalLen;
-    final drawLen = (arcLen / (math.pi * 2)) * totalLen;
-    final extracted = metrics.extractPath(start, (start + drawLen).clamp(0, totalLen));
-    canvas.drawPath(extracted, arcPaint);
-
-    // Bright dot at the arc tip
-    final tipFraction = ((angle + arcLen / 2) / (math.pi * 2)) % 1.0;
-    final tipLen = tipFraction * totalLen;
-    final tipPos = metrics.getTangentForOffset(tipLen.clamp(0, totalLen))?.position;
-    if (tipPos != null) {
-      canvas.drawCircle(
-        tipPos,
-        size.height * 0.14,
-        Paint()..color = const Color(0xFFAAEEFF),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_OrbitTrailPainter old) => old.angle != angle;
-}
-
-// ── Smooth progress bar ────────────────────────────────────────────────────
-
-class _SplashProgressBar extends StatelessWidget {
-  const _SplashProgressBar({required this.progress, required this.barWidth});
-  final double progress;
-  final double barWidth;
+  final String text;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final h = c.maxHeight;
-        final r = h / 2;
-        return Stack(
-          children: [
-            // Track
-            Container(
-              width: barWidth,
-              height: h,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(r),
-                color: const Color(0x33FFFFFF),
-                border: Border.all(color: const Color(0x55FFFFFF), width: 1.5),
-              ),
-            ),
-            // Fill
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              width: barWidth * progress.clamp(0.0, 1.0),
-              height: h,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(r),
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFFB800), Color(0xFFFF8C00)],
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x88FF9900),
-                    blurRadius: 8,
-                    offset: Offset(0, 2),
-                  ),
-                ],
-              ),
-            ),
-            // Shine highlight
-            Positioned(
-              top: h * 0.08,
-              left: 4,
-              right: barWidth * (1 - progress.clamp(0.0, 1.0)) + 4,
-              height: h * 0.35,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(r),
-                  color: Colors.white.withValues(alpha: 0.28),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-// ── Fallback logo text if asset not loaded ─────────────────────────────────
-
-class _FallbackLogo extends StatelessWidget {
-  const _FallbackLogo({required this.width});
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    final fs = width * 0.18;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    return Stack(
+      alignment: Alignment.center,
       children: [
         Text(
-          'ORBIT',
+          text,
           style: TextStyle(
-            fontSize: fs,
+            fontFamily: 'OrbitRoboto',
+            fontSize: fontSize,
             fontWeight: FontWeight.w900,
-            color: Colors.white,
-            letterSpacing: 2,
+            height: 1.05,
+            letterSpacing: 0.4,
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = fontSize * 0.19
+              ..strokeJoin = StrokeJoin.round
+              ..color = const Color(0xFF07164A),
           ),
         ),
         Text(
-          'HOP',
+          text,
           style: TextStyle(
-            fontSize: fs * 1.2,
+            fontFamily: 'OrbitRoboto',
+            fontSize: fontSize,
             fontWeight: FontWeight.w900,
-            color: const Color(0xFFFFCC00),
-            letterSpacing: 2,
+            height: 1.05,
+            letterSpacing: 0.4,
+            color: Colors.white,
+            shadows: const [
+              Shadow(
+                color: Color(0xCC040D30),
+                offset: Offset(0, 2.5),
+                blurRadius: 4,
+              ),
+            ],
           ),
         ),
       ],
     );
   }
+}
+
+// ── Glossy golden progress bar with 100% sparkle burst ──────────────────────
+
+class _SplashProgressBar extends StatelessWidget {
+  const _SplashProgressBar({
+    required this.progress,
+    required this.barWidth,
+    required this.barHeight,
+    required this.sparklePhase,
+  });
+
+  final double progress;
+  final double barWidth;
+  final double barHeight;
+  final double sparklePhase;
+
+  @override
+  Widget build(BuildContext context) {
+    final clamped = progress.clamp(0.0, 1.0);
+    final inset = barHeight * (5.0 / 38.0);
+    final innerWidth = barWidth - inset * 2;
+    final innerHeight = barHeight - inset * 2;
+    final fillWidth = clamped <= 0.0
+        ? 0.0
+        : math.max(innerHeight, innerWidth * clamped);
+
+    return SizedBox(
+      width: barWidth,
+      height: barHeight,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.centerLeft,
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              'sprites/splash-bar-track.png',
+              fit: BoxFit.fill,
+              filterQuality: FilterQuality.high,
+            ),
+          ),
+          if (fillWidth > 0)
+            Positioned(
+              left: inset,
+              top: inset,
+              width: fillWidth.clamp(0.0, innerWidth),
+              height: innerHeight,
+              child: Image.asset(
+                'sprites/splash-bar-fill.png',
+                fit: BoxFit.fill,
+                centerSlice: const Rect.fromLTWH(20, 8, 180, 12),
+                filterQuality: FilterQuality.high,
+              ),
+            ),
+          if (clamped > 0.96)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _BarSparkleBurstPainter(
+                    intensity: ((clamped - 0.96) / 0.04).clamp(0.0, 1.0),
+                    phase: sparklePhase,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BarSparkleBurstPainter extends CustomPainter {
+  const _BarSparkleBurstPainter({required this.intensity, required this.phase});
+
+  final double intensity;
+  final double phase;
+
+  static const List<(double, double, double)> _sparks = [
+    (-0.02, 0.20, 6.0),
+    (0.03, -0.35, 5.0),
+    (0.08, 1.25, 4.5),
+    (0.92, -0.30, 5.0),
+    (0.97, 1.20, 5.5),
+    (1.02, 0.45, 6.5),
+    (0.50, -0.45, 4.0),
+    (0.74, 1.30, 4.0),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.fill;
+    for (var i = 0; i < _sparks.length; i++) {
+      final s = _sparks[i];
+      final twinkle = 0.6 + 0.4 * math.sin(phase * math.pi * 2 + i * 1.1);
+      final pos = Offset(s.$1 * size.width, s.$2 * size.height);
+      final r = s.$3 * intensity * twinkle;
+      paint.color = const Color(0xFFFFE57F)
+          .withValues(alpha: intensity * twinkle);
+      final inner = r * 0.26;
+      final path = Path()
+        ..moveTo(pos.dx, pos.dy - r)
+        ..lineTo(pos.dx + inner, pos.dy - inner)
+        ..lineTo(pos.dx + r, pos.dy)
+        ..lineTo(pos.dx + inner, pos.dy + inner)
+        ..lineTo(pos.dx, pos.dy + r)
+        ..lineTo(pos.dx - inner, pos.dy + inner)
+        ..lineTo(pos.dx - r, pos.dy)
+        ..lineTo(pos.dx - inner, pos.dy - inner)
+        ..close();
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BarSparkleBurstPainter old) =>
+      old.intensity != intensity || old.phase != phase;
 }

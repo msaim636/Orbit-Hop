@@ -436,10 +436,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     }
     final player = _sfxPlayers[asset];
     if (player == null) return;
-    final isLowLatency = _lowLatencySfxAssets.contains(asset);
     unawaited(() async {
       try {
-        if (!isLowLatency && player.state == PlayerState.playing) {
+        if (player.state == PlayerState.playing) {
           await player.stop();
         }
         await player.play(AssetSource(asset), volume: volume);

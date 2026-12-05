@@ -157,15 +157,15 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'planets/bomb-frame-5.png',
   ];
   static const List<double> _planetSurfaceFactors = [
-    0.950,
-    0.922,
-    0.973,
+    0.942,
     0.912,
-    0.924,
-    0.923,
+    0.968,
+    0.908,
+    0.916,
+    0.918,
+    0.805,
+    0.745,
     0.822,
-    0.770,
-    0.841,
   ];
   static const Map<int, String> _powerupAssets = {
     2: 'sprites/powerup-x2.png',
@@ -208,8 +208,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         planet.radius * surfaceFactor * planet.visualScale;
     // The astronaut widget is width-constrained (0.62 * size) with BoxFit.contain,
     // so the 512x704 orbit sprite renders at 0.8525 * size tall and its boot
-    // soles (y=648/704) sit 0.3584 * size below center; 0.350 tucks them onto the surface.
-    final bootReach = _astronautSize(planet.radius) * .350;
+    // soles (y=647/704) sit 0.3572 * size below center; 0.328 tucks them
+    // firmly onto the planet surface with no floating gap.
+    final bootReach = _astronautSize(planet.radius) * .328;
     return visibleSurfaceRadius + bootReach;
   }
 
@@ -267,6 +268,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   final Map<String, AudioPlayer> _sfxPlayers = {};
   int _lastClickMs = 0;
   int _specialLoopOpId = 0;
+  Future<void> _specialLoopQueue = Future.value();
+  Future<void> _bgmQueue = Future.value();
   bool _bgmStarted = false;
 
   double get _rotationSpeed {
@@ -318,13 +321,21 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     super.dispose();
   }
 
-  static const List<String> _sfxAssets = [
+  static const List<String> _lowLatencySfxAssets = [
     'sounds/click.mp3',
     'sounds/jump.mp3',
     'sounds/land.ogg',
+  ];
+
+  static const List<String> _mediaSfxAssets = [
     'sounds/powerup.mp3',
     'sounds/explosion.mp3',
     'sounds/gameover.mp3',
+  ];
+
+  static const List<String> _sfxAssets = [
+    ..._lowLatencySfxAssets,
+    ..._mediaSfxAssets,
   ];
 
   static final AudioContext _bgmAudioContext = AudioContext(
@@ -345,49 +356,56 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   void _initAudio() {
     final sharedCache = AudioCache(prefix: '');
-    unawaited(
-      sharedCache
-          .loadAll([
-            ..._sfxAssets,
-            'sounds/freeze.mp3',
-            'sounds/mystery.mp3',
-            'sounds/bgm_space.mp3',
-          ])
-          .catchError((_) => <Uri>[]),
-    );
     _bgmPlayer = AudioPlayer()..audioCache = sharedCache;
-    unawaited(_bgmPlayer.setAudioContext(_bgmAudioContext));
-    unawaited(_bgmPlayer.setReleaseMode(ReleaseMode.loop));
-    unawaited(_bgmPlayer.setVolume(0.32));
-
     _freezeLoopPlayer = AudioPlayer()..audioCache = sharedCache;
-    unawaited(_freezeLoopPlayer.setAudioContext(_sfxAudioContext));
-    unawaited(_freezeLoopPlayer.setReleaseMode(ReleaseMode.loop));
-    unawaited(_freezeLoopPlayer.setVolume(0.8));
-    unawaited(
-      _freezeLoopPlayer
-          .setSource(AssetSource('sounds/freeze.mp3'))
-          .catchError((_) {}),
-    );
-
     _mysteryLoopPlayer = AudioPlayer()..audioCache = sharedCache;
-    unawaited(_mysteryLoopPlayer.setAudioContext(_sfxAudioContext));
-    unawaited(_mysteryLoopPlayer.setReleaseMode(ReleaseMode.loop));
-    unawaited(_mysteryLoopPlayer.setVolume(0.8));
-    unawaited(
-      _mysteryLoopPlayer
-          .setSource(AssetSource('sounds/mystery.mp3'))
-          .catchError((_) {}),
-    );
-
     for (final asset in _sfxAssets) {
-      final player = AudioPlayer()..audioCache = sharedCache;
-      unawaited(player.setAudioContext(_sfxAudioContext));
-      unawaited(player.setPlayerMode(PlayerMode.lowLatency));
-      unawaited(player.setReleaseMode(ReleaseMode.stop));
-      unawaited(player.setSource(AssetSource(asset)).catchError((_) {}));
-      _sfxPlayers[asset] = player;
+      _sfxPlayers[asset] = AudioPlayer()..audioCache = sharedCache;
     }
+
+    unawaited(() async {
+      try {
+        await sharedCache.loadAll([
+          ..._sfxAssets,
+          'sounds/freeze.mp3',
+          'sounds/mystery.mp3',
+          'sounds/bgm_space.mp3',
+        ]);
+      } catch (_) {}
+
+      try {
+        await _bgmPlayer.setAudioContext(_bgmAudioContext);
+        await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
+        await _bgmPlayer.setVolume(0.26);
+      } catch (_) {}
+
+      try {
+        await _freezeLoopPlayer.setAudioContext(_sfxAudioContext);
+        await _freezeLoopPlayer.setReleaseMode(ReleaseMode.loop);
+        await _freezeLoopPlayer.setVolume(0.78);
+        await _freezeLoopPlayer.setSource(AssetSource('sounds/freeze.mp3'));
+      } catch (_) {}
+
+      try {
+        await _mysteryLoopPlayer.setAudioContext(_sfxAudioContext);
+        await _mysteryLoopPlayer.setReleaseMode(ReleaseMode.loop);
+        await _mysteryLoopPlayer.setVolume(0.42);
+        await _mysteryLoopPlayer.setSource(AssetSource('sounds/mystery.mp3'));
+      } catch (_) {}
+
+      for (final asset in _sfxAssets) {
+        final player = _sfxPlayers[asset]!;
+        final isLowLatency = _lowLatencySfxAssets.contains(asset);
+        try {
+          await player.setAudioContext(_sfxAudioContext);
+          await player.setPlayerMode(
+            isLowLatency ? PlayerMode.lowLatency : PlayerMode.mediaPlayer,
+          );
+          await player.setReleaseMode(ReleaseMode.stop);
+          await player.setSource(AssetSource(asset));
+        } catch (_) {}
+      }
+    }());
   }
 
   @override
@@ -395,10 +413,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
-      unawaited(_bgmPlayer.pause());
+      _bgmQueue = _bgmQueue.then((_) async {
+        try {
+          if (_bgmStarted) await _bgmPlayer.pause();
+        } catch (_) {}
+      });
       _stopSpecialLoop();
-    } else if (state == AppLifecycleState.resumed && _musicEnabled) {
-      unawaited(_syncMusicState());
+    } else if (state == AppLifecycleState.resumed) {
+      if (_musicEnabled) {
+        unawaited(_syncMusicState());
+      }
       _syncSpecialLoopForCurrentPlanet();
     }
   }
@@ -412,9 +436,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     }
     final player = _sfxPlayers[asset];
     if (player == null) return;
+    final isLowLatency = _lowLatencySfxAssets.contains(asset);
     unawaited(() async {
       try {
-        if (player.state == PlayerState.playing) {
+        if (!isLowLatency && player.state == PlayerState.playing) {
           await player.stop();
         }
         await player.play(AssetSource(asset), volume: volume);
@@ -425,32 +450,40 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   void _startSpecialLoop(String asset) {
     if (!_soundEnabled) return;
     final opId = ++_specialLoopOpId;
-    final target = asset == 'sounds/freeze.mp3'
-        ? _freezeLoopPlayer
-        : _mysteryLoopPlayer;
-    final other = asset == 'sounds/freeze.mp3'
-        ? _mysteryLoopPlayer
-        : _freezeLoopPlayer;
-    unawaited(() async {
+    final isFreeze = asset == 'sounds/freeze.mp3';
+    final target = isFreeze ? _freezeLoopPlayer : _mysteryLoopPlayer;
+    final other = isFreeze ? _mysteryLoopPlayer : _freezeLoopPlayer;
+    final volume = isFreeze ? 0.78 : 0.42;
+    _specialLoopQueue = _specialLoopQueue.then((_) async {
+      if (opId != _specialLoopOpId) return;
       try {
-        await other.stop();
+        if (other.state != PlayerState.stopped) {
+          await other.stop();
+        }
         if (opId != _specialLoopOpId) return;
-        await target.stop();
+        if (target.state != PlayerState.stopped) {
+          await target.stop();
+        }
         if (opId != _specialLoopOpId) return;
-        await target.play(AssetSource(asset), volume: 0.8);
+        await target.play(AssetSource(asset), volume: volume);
       } catch (_) {}
-    }());
+    });
   }
 
   void _stopSpecialLoop() {
     final opId = ++_specialLoopOpId;
-    unawaited(() async {
+    _specialLoopQueue = _specialLoopQueue.then((_) async {
+      if (opId != _specialLoopOpId) return;
       try {
-        await _freezeLoopPlayer.stop();
+        if (_freezeLoopPlayer.state != PlayerState.stopped) {
+          await _freezeLoopPlayer.stop();
+        }
         if (opId != _specialLoopOpId) return;
-        await _mysteryLoopPlayer.stop();
+        if (_mysteryLoopPlayer.state != PlayerState.stopped) {
+          await _mysteryLoopPlayer.stop();
+        }
       } catch (_) {}
-    }());
+    });
   }
 
   void _syncSpecialLoopForCurrentPlanet() {
@@ -471,22 +504,28 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     }
   }
 
-  Future<void> _syncMusicState() async {
-    try {
-      if (_musicEnabled) {
-        if (!_bgmStarted) {
-          await _bgmPlayer.play(AssetSource('sounds/bgm_space.mp3'));
-          _bgmStarted = true;
-        } else {
-          await _bgmPlayer.resume();
+  Future<void> _syncMusicState() {
+    _bgmQueue = _bgmQueue.then((_) async {
+      try {
+        if (_musicEnabled) {
+          if (!_bgmStarted) {
+            _bgmStarted = true;
+            await _bgmPlayer.play(
+              AssetSource('sounds/bgm_space.mp3'),
+              volume: 0.26,
+            );
+          } else if (_bgmPlayer.state != PlayerState.playing) {
+            await _bgmPlayer.resume();
+          }
+        } else if (_bgmStarted) {
+          await _bgmPlayer.pause();
         }
-      } else {
-        await _bgmPlayer.pause();
+      } catch (_) {
+        // Web browsers may block audio before the first user gesture.
+        _bgmStarted = false;
       }
-    } catch (_) {
-      // Web browsers may block audio before the first user gesture.
-      _bgmStarted = false;
-    }
+    });
+    return _bgmQueue;
   }
 
   void _ensureBgmStarted() {
@@ -939,12 +978,15 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _trailDots.clear();
     _bombExplodingPlanet = null;
     _bombExplodeAge = 0;
-    _stopSpecialLoop();
-    unawaited(_sfxPlayers['sounds/explosion.mp3']?.pause() ?? Future.value());
-    unawaited(_sfxPlayers['sounds/gameover.mp3']?.pause() ?? Future.value());
+    unawaited(_sfxPlayers['sounds/explosion.mp3']?.stop() ?? Future.value());
+    unawaited(_sfxPlayers['sounds/gameover.mp3']?.stop() ?? Future.value());
     _screen = _Screen.playing;
     _lastTick = null;
     if (!_ticker.isActive) _ticker.start();
+    if (_musicEnabled) {
+      unawaited(_syncMusicState());
+    }
+    _syncSpecialLoopForCurrentPlanet();
     setState(() {});
   }
 
@@ -1026,8 +1068,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
             planet.y = planet.baseY + math.cos(t * 31.0) * 5.0;
             break;
           case 2:
-            // Reverse / ping-pong spin direction every ~1.1s
-            directionScale = (t / 1.1).floor().isEven ? 1 : -1;
+            // Asymmetric spin reversal (1.35s forward, 0.55s reverse) so it
+            // surprises the player while always making net forward progress.
+            final cycle = t % 1.9;
+            directionScale = cycle < 1.35 ? 1 : -1;
             planet.x =
                 (planet.baseX + math.sin(t * 2.6) * 28.0)
                     .clamp(minX, maxX)
@@ -1059,7 +1103,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
             planet.bombTimer = 0;
             _bombExplodingPlanet = planet;
             _bombExplodeAge = 0;
-            _playSfx('sounds/explosion.mp3', volume: 0.95);
+            _playSfx('sounds/explosion.mp3', volume: 0.78);
             _catchEffects.add(
               _CatchEffect(x: planet.x, y: planet.y, multiplier: -1),
             );
@@ -1151,7 +1195,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
               astronaut.x > _virtualWidth + 10 ||
               astronaut.y > _cameraY + _worldHeight + 10 ||
               astronaut.y < _cameraY - 10 ||
-              dx * dx + dy * dy > 422500)) {
+              dx * dx + dy * dy > 562500)) {
         _gameOver();
       }
     }
@@ -2715,10 +2759,17 @@ class _GameWorldPainter extends CustomPainter {
         currentAstronaut.planet,
         currentAstronaut.angle,
       );
+      var astroX = pos.dx;
+      var astroY = pos.dy;
+      if (currentAstronaut.planet.type == _PlanetType.bomb &&
+          currentAstronaut.planet.bombTimer <= 0.8) {
+        astroX += math.sin(frameTime * 48.0) * 2.2;
+        astroY += math.cos(frameTime * 53.0) * 1.8;
+      }
       _drawAstronaut(
         canvas,
-        x: pos.dx,
-        y: pos.dy,
+        x: astroX,
+        y: astroY,
         frameCameraY: frameCameraY,
         angle: currentAstronaut.angle,
         widgetSize: astronautSize(currentAstronaut.planet.radius) * scale,

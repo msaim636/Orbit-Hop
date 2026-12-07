@@ -201,7 +201,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-icon.png',
     'sprites/hud-gem-pill.png',
     'sprites/guide-dialog.png',
-    'sprites/shop-dialog.png',
+    'sprites/shop-suits.png',
+    'sprites/shop-trails.png',
+    'sprites/shop-boost.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
@@ -213,7 +215,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-icon.png': 256,
     'sprites/hud-gem-pill.png': 512,
     'sprites/guide-dialog.png': 909,
-    'sprites/shop-dialog.png': 946,
+    'sprites/shop-suits.png': 317,
+    'sprites/shop-trails.png': 317,
+    'sprites/shop-boost.png': 317,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -2448,7 +2452,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              const aspect = 946 / 925;
+              const aspect = 317 / 320;
               final width = math
                   .min(
                     math.min(constraints.maxWidth * .95, 430.0),
@@ -2456,6 +2460,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   )
                   .toDouble();
               final height = width / aspect;
+              final shopAsset = switch (_shopTab) {
+                1 => 'sprites/shop-trails.png',
+                2 => 'sprites/shop-boost.png',
+                _ => 'sprites/shop-suits.png',
+              };
               return Center(
                 child: SizedBox(
                   width: width,
@@ -2464,16 +2473,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     fit: StackFit.expand,
                     children: [
                       Image.asset(
-                        'sprites/shop-dialog.png',
+                        shopAsset,
                         fit: BoxFit.fill,
                         filterQuality: FilterQuality.high,
-                        cacheWidth: 946,
+                        cacheWidth: 317,
                       ),
                       Positioned(
-                        left: width * 0.455,
-                        top: height * 0.024,
+                        left: width * 0.445,
+                        top: height * 0.022,
                         width: width * 0.11,
-                        height: height * 0.064,
+                        height: height * 0.062,
                         child: ValueListenableBuilder<int>(
                           valueListenable: _gemsNotifier,
                           builder: (context, gems, _) => FittedBox(
@@ -2514,24 +2523,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                                   _buildEarnGemsInfoCard(),
                                 ],
                               ],
-                            ),
-                          ),
-                        ),
-                      if (_shopTab != 0)
-                        Positioned(
-                          left: _shopTab == 1 ? width * 0.36 : width * 0.655,
-                          top: height * 0.235,
-                          width: width * 0.285,
-                          height: height * 0.105,
-                          child: IgnorePointer(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(24),
-                                border: Border.all(
-                                  color: const Color(0xFFFFCA28),
-                                  width: 2.5,
-                                ),
-                              ),
                             ),
                           ),
                         ),

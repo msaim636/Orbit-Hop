@@ -198,6 +198,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/ui-pause-clean.png',
     'sprites/gem.png',
     'sprites/guide-button.png',
+    'sprites/shop-icon.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
@@ -206,6 +207,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/hud-hop-reference.png': 690,
     'sprites/gem.png': 160,
     'sprites/guide-button.png': 320,
+    'sprites/shop-icon.png': 256,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -2082,6 +2084,13 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   ),
                   if (_settingsOpen) _settingsDialog(),
                   Positioned(
+                    left: horizontalPad,
+                    bottom: 12,
+                    child: _homeShopButton(
+                      width: math.min(safe.maxWidth * .18, 74.0),
+                    ),
+                  ),
+                  Positioned(
                     right: horizontalPad,
                     bottom: 8,
                     child: _homeGuideButton(
@@ -2132,6 +2141,28 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   Widget _homePlayButton({required double width}) =>
       _gamePillButton('PLAY', _startGame, width: width);
+
+  Widget _homeShopButton({required double width}) => Semantics(
+    button: true,
+    label: 'Open Space Shop',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        _ensureBgmStarted();
+        _playSfx('sounds/click.mp3', volume: 0.8);
+        setState(() => _shopOpen = true);
+      },
+      child: SizedBox(
+        width: width,
+        child: Image.asset(
+          'sprites/shop-icon.png',
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          cacheWidth: 256,
+        ),
+      ),
+    ),
+  );
 
   Widget _homeGuideButton({required double width}) => Semantics(
     button: true,

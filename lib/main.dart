@@ -1602,65 +1602,79 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       right: 0,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final horizontalPad = (constraints.maxWidth * .042)
-              .clamp(12.0, 22.0)
+          final horizontalPad = (constraints.maxWidth * .038)
+              .clamp(10.0, 22.0)
               .toDouble();
-          final badgeWidth = math
-              .min(constraints.maxWidth * .64, 248.0)
-              .toDouble();
+          final innerWidth = math.max(
+            200.0,
+            constraints.maxWidth - horizontalPad * 2,
+          );
+          final badgeWidth = math.min(innerWidth * .54, 226.0).toDouble();
           final badgeHeight = badgeWidth / 3;
-          final pauseSize = (badgeHeight * .62).clamp(40.0, 52.0).toDouble();
+          final pauseSize = (badgeHeight * .66).clamp(36.0, 48.0).toDouble();
+          final gemHeight = math
+              .min(pauseSize * .76, (innerWidth - badgeWidth - pauseSize - 18) / (512 / 180))
+              .clamp(22.0, 36.0)
+              .toDouble();
           return Padding(
             padding: EdgeInsets.symmetric(horizontal: horizontalPad),
             child: RepaintBoundary(
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: badgeWidth,
-                    height: badgeHeight,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.asset(
-                          'sprites/hud-scoreboard-reference.png',
-                          fit: BoxFit.fill,
-                          filterQuality: FilterQuality.high,
-                          cacheWidth: 1440,
-                        ),
-                        Positioned(
-                          left: badgeWidth * .276,
-                          top: badgeHeight * .32,
-                          width: badgeWidth * .19,
-                          height: badgeHeight * .35,
-                          child: ValueListenableBuilder<int>(
-                            valueListenable: _scoreNotifier,
-                            builder: (context, score, _) => _referenceHudValue(
-                              score.toString().padLeft(2, '0'),
-                              badgeHeight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: innerWidth,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: badgeWidth,
+                        height: badgeHeight,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.asset(
+                              'sprites/hud-scoreboard-reference.png',
+                              fit: BoxFit.fill,
+                              filterQuality: FilterQuality.high,
+                              cacheWidth: 1440,
                             ),
-                          ),
-                        ),
-                        Positioned(
-                          left: badgeWidth * .765,
-                          top: badgeHeight * .32,
-                          width: badgeWidth * .17,
-                          height: badgeHeight * .35,
-                          child: ValueListenableBuilder<int>(
-                            valueListenable: _scoreNotifier,
-                            builder: (context, _, _) => _referenceHudValue(
-                              _best.toString(),
-                              badgeHeight,
+                            Positioned(
+                              left: badgeWidth * .276,
+                              top: badgeHeight * .32,
+                              width: badgeWidth * .19,
+                              height: badgeHeight * .35,
+                              child: ValueListenableBuilder<int>(
+                                valueListenable: _scoreNotifier,
+                                builder: (context, score, _) =>
+                                    _referenceHudValue(
+                                      score.toString().padLeft(2, '0'),
+                                      badgeHeight,
+                                    ),
+                              ),
                             ),
-                          ),
+                            Positioned(
+                              left: badgeWidth * .765,
+                              top: badgeHeight * .32,
+                              width: badgeWidth * .17,
+                              height: badgeHeight * .35,
+                              child: ValueListenableBuilder<int>(
+                                valueListenable: _scoreNotifier,
+                                builder: (context, _, _) => _referenceHudValue(
+                                  _best.toString(),
+                                  badgeHeight,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      const Spacer(),
+                      _gemHudPill(height: gemHeight, showPlus: false),
+                      const SizedBox(width: 6),
+                      _pauseButton('Pause game', _pause, size: pauseSize),
+                    ],
                   ),
-                  const Spacer(),
-                  _gemHudPill(height: pauseSize * 0.78, showPlus: false),
-                  const SizedBox(width: 8),
-                  _pauseButton('Pause game', _pause, size: pauseSize),
-                ],
+                ),
               ),
             ),
           );
@@ -1674,7 +1688,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     bool showPlus = true,
     VoidCallback? onTap,
   }) {
-    final pillHeight = height.clamp(28.0, 54.0);
+    final pillHeight = height.clamp(22.0, 54.0);
     final pillWidth = pillHeight * (512 / 180);
     final body = ValueListenableBuilder<int>(
       valueListenable: _gemsNotifier,
@@ -1915,20 +1929,34 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                           horizontalPad,
                           0,
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            _bestScoreBadge(width: badgeWidth),
-                            _gemHudPill(
-                              height: math.min(
-                                40.0,
-                                badgeWidth * 0.25,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.center,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: math.max(
+                                200.0,
+                                safe.maxWidth - horizontalPad * 2,
                               ),
-                              onTap: () => setState(() => _shopOpen = true),
                             ),
-                            _homeSettingsButton(badgeWidth: badgeWidth),
-                          ],
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                _bestScoreBadge(width: badgeWidth),
+                                const SizedBox(width: 8),
+                                _gemHudPill(
+                                  height: math.min(
+                                    38.0,
+                                    badgeWidth * 0.24,
+                                  ),
+                                  onTap: () => setState(() => _shopOpen = true),
+                                ),
+                                const SizedBox(width: 8),
+                                _homeSettingsButton(badgeWidth: badgeWidth),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                       if (_headStartCharges > 0)
@@ -2470,17 +2498,23 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     children: [
                       Row(
                         children: [
-                          const Text(
-                            'SPACE SHOP',
-                            style: TextStyle(
-                              fontFamily: 'OrbitRoboto',
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.8,
-                              color: Colors.white,
+                          const Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'SPACE SHOP',
+                                style: TextStyle(
+                                  fontFamily: 'OrbitRoboto',
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.8,
+                                  color: Colors.white,
+                                ),
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           _gemHudPill(height: 30, showPlus: false),
                           const SizedBox(width: 8),
                           GestureDetector(
@@ -3362,7 +3396,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = math
-              .min(constraints.maxWidth * .96, constraints.maxHeight * 2 / 3)
+              .min(
+                constraints.maxWidth * .92,
+                constraints.maxHeight * .74 * 2 / 3,
+              )
               .toDouble();
           final height = width * 1.5;
           final totalRunGems = _runCollectedGems + _runMilestoneGems;
@@ -3436,44 +3473,51 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       if (totalRunGems > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xCC0D1C4D),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: const Color(0xFF28A7FF),
-                              width: 1.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Image.asset(
-                                'sprites/gem.png',
-                                width: 18,
-                                height: 18,
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
                               ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '+$totalRunGems EARNED',
-                                style: const TextStyle(
-                                  fontFamily: 'OrbitRoboto',
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF7CE8FF),
+                              decoration: BoxDecoration(
+                                color: const Color(0xCC0D1C4D),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xFF28A7FF),
+                                  width: 1.8,
                                 ),
                               ),
-                            ],
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Image.asset(
+                                    'sprites/gem.png',
+                                    width: 18,
+                                    height: 18,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '+$totalRunGems EARNED',
+                                    style: const TextStyle(
+                                      fontFamily: 'OrbitRoboto',
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF7CE8FF),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         )
                       else
                         const SizedBox.shrink(),
+                      const SizedBox(width: 8),
                       _gemHudPill(
-                        height: 36,
+                        height: 34,
                         onTap: () => setState(() => _shopOpen = true),
                       ),
                     ],

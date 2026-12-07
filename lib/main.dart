@@ -8,6 +8,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'shop_data.dart';
+
 const _night = Color(0xFF090F29);
 const _lavender = Color(0xFFC5B9FF);
 const _mint = Color(0xFF8CE0CD);
@@ -78,6 +80,9 @@ class _Planet {
   int powerupMultiplier = 0;
   double powerupAngle = 0;
   bool powerupCollected = false;
+  bool hasGem = false;
+  double gemAngle = 0;
+  bool gemCollected = false;
 
   double get visualScale => type == _PlanetType.normal ? 1.0 : 1.125;
 }
@@ -191,12 +196,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/ui-home-clean.png',
     'sprites/ui-restart-clean.png',
     'sprites/ui-pause-clean.png',
+    'sprites/gem.png',
+    'sprites/guide-button.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
     'sprites/hud-best-trophy.png': 564,
     'sprites/hud-scoreboard-reference.png': 1440,
     'sprites/hud-hop-reference.png': 690,
+    'sprites/gem.png': 160,
+    'sprites/guide-button.png': 320,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -250,9 +259,23 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   Timer? _adTimer;
   int _nextPowerupPlanetIndex = 10;
   int _nextSpecialPlanetIndex = 7;
+  int _nextGemPlanetIndex = 5;
   int _autoHopsRemaining = 0;
+  int _gems = 0;
+  int _runCollectedGems = 0;
+  int _runMilestoneGems = 0;
+  bool _milestoneGemsAwarded = false;
+  bool _shopOpen = false;
+  bool _guideOpen = false;
+  int _shopTab = 0;
+  final Set<String> _ownedSkins = {'classic'};
+  String _equippedSkinId = 'classic';
+  final Set<String> _ownedTrails = {'cyan'};
+  String _equippedTrailId = 'cyan';
+  int _headStartCharges = 0;
   final ValueNotifier<int> _scoreNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> _autoHopsNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> _gemsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<bool> _showTapHintNotifier = ValueNotifier<bool>(true);
   double _autoHopTimer = 0;
   bool _autoHopFlight = false;
@@ -305,6 +328,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _frameNotifier.dispose();
     _scoreNotifier.dispose();
     _autoHopsNotifier.dispose();
+    _gemsNotifier.dispose();
     _showTapHintNotifier.dispose();
     _assetsReadyNotifier.dispose();
     unawaited(_bgmPlayer.dispose());
@@ -577,15 +601,17 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       ..._bombFrames,
       ..._poses.values,
       ..._powerupAssets.values,
+      'sprites/gem.png',
     ]) {
       if (_decodedSprites.containsKey(asset)) continue;
       try {
         final data = await rootBundle.load(asset);
         final isPose = _poses.values.contains(asset);
         final isPowerup = _powerupAssets.values.contains(asset);
+        final isGem = asset == 'sprites/gem.png';
         final codec = await ui.instantiateImageCodec(
           data.buffer.asUint8List(),
-          targetWidth: isPose ? 320 : (isPowerup ? 160 : 384),
+          targetWidth: isPose ? 320 : (isGem ? 128 : (isPowerup ? 160 : 384)),
           targetHeight: isPose ? 440 : null,
         );
         final frame = await codec.getNextFrame();
@@ -609,17 +635,69 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       final value = await _preferences.getInt('orbitHopBest') ?? 0;
       final sound = await _preferences.getBool('orbitHopSound') ?? true;
       final music = await _preferences.getBool('orbitHopMusic') ?? true;
+      final gems = await _preferences.getInt('orbitHopGems') ?? 0;
+      final ownedSkins =
+          await _preferences.getStringList('orbitHopOwnedSkins') ??
+          const ['classic'];
+      final equippedSkin =
+          await _preferences.getString('orbitHopEquippedSkin') ?? 'classic';
+      final ownedTrails =
+          await _preferences.getStringList('orbitHopOwnedTrails') ??
+          const ['cyan'];
+      final equippedTrail =
+          await _preferences.getString('orbitHopEquippedTrail') ?? 'cyan';
+      final headStarts = await _preferences.getInt('orbitHopHeadStarts') ?? 0;
       if (mounted) {
         setState(() {
           _best = math.max(_best, value);
           _soundEnabled = sound;
           _musicEnabled = music;
+          _gems = math.max(0, gems);
+          _gemsNotifier.value = _gems;
+          _ownedSkins
+            ..clear()
+            ..add('classic')
+            ..addAll(ownedSkins);
+          _equippedSkinId = _ownedSkins.contains(equippedSkin)
+              ? equippedSkin
+              : 'classic';
+          _ownedTrails
+            ..clear()
+            ..add('cyan')
+            ..addAll(ownedTrails);
+          _equippedTrailId = _ownedTrails.contains(equippedTrail)
+              ? equippedTrail
+              : 'cyan';
+          _headStartCharges = math.max(0, headStarts);
         });
         unawaited(_syncMusicState());
       }
     } catch (_) {
       // The game remains playable if local storage is unavailable.
     }
+  }
+
+  Future<void> _saveGems() async {
+    try {
+      await _preferences.setInt('orbitHopGems', _gems);
+    } catch (_) {}
+  }
+
+  Future<void> _saveShopState() async {
+    try {
+      await _preferences.setInt('orbitHopGems', _gems);
+      await _preferences.setStringList(
+        'orbitHopOwnedSkins',
+        _ownedSkins.toList(),
+      );
+      await _preferences.setString('orbitHopEquippedSkin', _equippedSkinId);
+      await _preferences.setStringList(
+        'orbitHopOwnedTrails',
+        _ownedTrails.toList(),
+      );
+      await _preferences.setString('orbitHopEquippedTrail', _equippedTrailId);
+      await _preferences.setInt('orbitHopHeadStarts', _headStartCharges);
+    } catch (_) {}
   }
 
   void _seedStars() {
@@ -722,6 +800,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         _nextPowerupPlanetIndex = index + 1;
       }
     }
+    if (index == _nextGemPlanetIndex) {
+      if (type == _PlanetType.normal && planet.powerupMultiplier == 0) {
+        planet.hasGem = true;
+        // Place on the bottom 180-degree hemisphere facing incoming hops.
+        planet.gemAngle = 0.20 + _random.nextDouble() * (math.pi - 0.40);
+        _nextGemPlanetIndex = index + 5 + _random.nextInt(3);
+      } else {
+        _nextGemPlanetIndex = index + 1;
+      }
+    }
     return planet;
   }
 
@@ -736,13 +824,34 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     );
   }
 
+  Offset _gemPosition(_Planet planet) {
+    final surfaceRadius =
+        planet.radius * _planetSurfaceFactors[planet.artIndex];
+    final dist = surfaceRadius + 16.0;
+    final angle = planet.gemAngle + planet.rotation;
+    return Offset(
+      planet.x + math.cos(angle) * dist,
+      planet.y + math.sin(angle) * dist,
+    );
+  }
+
   void _startGame() {
     _score = 0;
     _scoreNotifier.value = 0;
-    _autoHopsRemaining = 0;
-    _autoHopsNotifier.value = 0;
+    _runCollectedGems = 0;
+    _runMilestoneGems = 0;
+    _milestoneGemsAwarded = false;
+    if (_headStartCharges > 0) {
+      _headStartCharges--;
+      _autoHopsRemaining = kHeadStartHops;
+      _autoHopTimer = 0.25;
+      unawaited(_saveShopState());
+    } else {
+      _autoHopsRemaining = 0;
+      _autoHopTimer = 0;
+    }
+    _autoHopsNotifier.value = _autoHopsRemaining;
     _showTapHintNotifier.value = true;
-    _autoHopTimer = 0;
     _autoHopFlight = false;
     _trailEmitAccum = 0;
     _catchEffects.clear();
@@ -752,6 +861,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _stopSpecialLoop();
     _nextPowerupPlanetIndex = 10 + _random.nextInt(5);
     _nextSpecialPlanetIndex = 7 + _random.nextInt(3);
+    _nextGemPlanetIndex = 5 + _random.nextInt(3);
     _planets = [_makePlanet(null)];
     _planets.add(_makePlanet(_planets.last));
     _astronaut = _Astronaut(_planets.first);
@@ -810,6 +920,18 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     );
   }
 
+  void _collectGem(_Planet planet, Offset gemPos) {
+    planet.gemCollected = true;
+    _gems++;
+    _runCollectedGems++;
+    _gemsNotifier.value = _gems;
+    unawaited(_saveGems());
+    _playSfx('sounds/powerup.mp3', volume: 0.72);
+    _catchEffects.add(
+      _CatchEffect(x: gemPos.dx, y: gemPos.dy, multiplier: 0),
+    );
+  }
+
   void _landOn(_Planet planet) {
     final astronaut = _astronaut!;
     final oldPlanet = astronaut.planet;
@@ -836,6 +958,19 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       if (angleDiff < -math.pi) angleDiff += math.pi * 2;
       if (dx * dx + dy * dy <= 38 * 38 || angleDiff.abs() <= 0.72) {
         _collectPowerup(planet, starPos);
+      }
+    }
+    if (planet.hasGem && !planet.gemCollected) {
+      final gemPos = _gemPosition(planet);
+      final dx = astronaut.x - gemPos.dx;
+      final dy = astronaut.y - gemPos.dy;
+      var angleDiff =
+          (astronaut.angle - (planet.gemAngle + planet.rotation)) %
+          (math.pi * 2);
+      if (angleDiff > math.pi) angleDiff -= math.pi * 2;
+      if (angleDiff < -math.pi) angleDiff += math.pi * 2;
+      if (dx * dx + dy * dy <= 38 * 38 || angleDiff.abs() <= 0.72) {
+        _collectGem(planet, gemPos);
       }
     }
     switch (planet.type) {
@@ -878,6 +1013,17 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (_newRecord) {
       _best = _score;
       unawaited(_saveBest(_best));
+    }
+    if (!_milestoneGemsAwarded) {
+      _milestoneGemsAwarded = true;
+      final distanceBonus = _score ~/ 10;
+      final recordBonus = (_newRecord && _score >= 5) ? 2 : 0;
+      _runMilestoneGems = distanceBonus + recordBonus;
+      if (_runMilestoneGems > 0) {
+        _gems += _runMilestoneGems;
+        _gemsNotifier.value = _gems;
+        unawaited(_saveGems());
+      }
     }
   }
 
@@ -925,6 +1071,17 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         setState(() => _adSecondsLeft--);
       }
     });
+  }
+
+  void _reviveWithGems() {
+    if (_watchingAd || _screen != _Screen.over || _gems < kGemReviveCost) {
+      return;
+    }
+    _playSfx('sounds/powerup.mp3', volume: 0.85);
+    _gems -= kGemReviveCost;
+    _gemsNotifier.value = _gems;
+    unawaited(_saveGems());
+    _revive();
   }
 
   void _revive() {
@@ -1145,12 +1302,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         astronaut.angle += astronaut.planet.angularVelocity * dt;
       }
     } else {
-      if (_autoHopFlight) {
-        _trailEmitAccum += dt;
-        while (_trailEmitAccum >= 0.016) {
-          _trailEmitAccum -= 0.016;
-          _trailDots.add(_TrailDot(x: astronaut.x, y: astronaut.y));
-        }
+      final trailInterval = _autoHopFlight ? 0.016 : 0.032;
+      _trailEmitAccum += dt;
+      while (_trailEmitAccum >= trailInterval) {
+        _trailEmitAccum -= trailInterval;
+        _trailDots.add(_TrailDot(x: astronaut.x, y: astronaut.y));
       }
       const collisionSteps = 8;
       for (var step = 0; step < collisionSteps; step++) {
@@ -1169,6 +1325,20 @@ class _OrbitHopGameState extends State<OrbitHopGame>
             );
             if (sdx * sdx + sdy * sdy <= touchRadius * touchRadius) {
               _collectPowerup(planet, starPos);
+              collision = planet;
+              break;
+            }
+          }
+          if (planet.hasGem && !planet.gemCollected) {
+            final gemPos = _gemPosition(planet);
+            final gdx = astronaut.x - gemPos.dx;
+            final gdy = astronaut.y - gemPos.dy;
+            final touchRadius = math.max(
+              36.0,
+              20.0 + _astronautSize(planet.radius) * 0.34,
+            );
+            if (gdx * gdx + gdy * gdy <= touchRadius * touchRadius) {
+              _collectGem(planet, gemPos);
               collision = planet;
               break;
             }
@@ -1311,6 +1481,12 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                                     powerupAssets: _powerupAssets,
                                     poses: _poses,
                                     decodedSprites: _decodedSprites,
+                                    astronautColorFilter: () =>
+                                        findAstronautSkin(
+                                          _equippedSkinId,
+                                        ).colorFilter,
+                                    trailStyle: () =>
+                                        findTrailStyle(_equippedTrailId),
                                     repaint: _frameNotifier,
                                   ),
                                 ),
@@ -1332,6 +1508,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                           _homeScreen(),
                         if (_screen == _Screen.paused) _pauseScreen(),
                         if (_screen == _Screen.over) _gameOverScreen(),
+                        if (_shopOpen) _shopDialog(),
+                        if (_guideOpen) _guideDialog(),
                         if (_screen == _Screen.splash) _splashScreen(),
                       ],
                     ),
@@ -1472,12 +1650,170 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     ),
                   ),
                   const Spacer(),
+                  _gemHudPill(height: pauseSize * 0.78, showPlus: false),
+                  const SizedBox(width: 8),
                   _pauseButton('Pause game', _pause, size: pauseSize),
                 ],
               ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _gemHudPill({
+    required double height,
+    bool showPlus = true,
+    VoidCallback? onTap,
+  }) {
+    final pillHeight = height.clamp(28.0, 52.0);
+    final gemSize = pillHeight * 1.18;
+    final plusSize = pillHeight * 0.96;
+    final body = ValueListenableBuilder<int>(
+      valueListenable: _gemsNotifier,
+      builder: (context, gems, _) {
+        return SizedBox(
+          height: math.max(pillHeight, gemSize),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.centerLeft,
+            children: [
+              Container(
+                height: pillHeight,
+                margin: EdgeInsets.only(left: gemSize * 0.34),
+                padding: EdgeInsets.all(2.4),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFFFCA28), Color(0xFFFF7A00)],
+                  ),
+                  borderRadius: BorderRadius.circular(pillHeight / 2),
+                  border: Border.all(
+                    color: const Color(0xFF072578),
+                    width: 2.0,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x66000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Container(
+                  padding: EdgeInsets.only(
+                    left: gemSize * 0.62,
+                    right: showPlus ? plusSize * 0.95 : pillHeight * 0.42,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF22A6FF), Color(0xFF0353CE)],
+                    ),
+                    borderRadius: BorderRadius.circular(pillHeight / 2),
+                    border: Border.all(
+                      color: const Color(0xFF7AD7FF),
+                      width: 1.0,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Text(
+                        '$gems',
+                        style: TextStyle(
+                          fontFamily: 'OrbitRoboto',
+                          fontSize: pillHeight * 0.50,
+                          fontWeight: FontWeight.w900,
+                          height: 1,
+                          foreground: Paint()
+                            ..style = PaintingStyle.stroke
+                            ..strokeWidth = pillHeight * 0.14
+                            ..color = const Color(0xFF072578),
+                        ),
+                      ),
+                      Text(
+                        '$gems',
+                        style: TextStyle(
+                          fontFamily: 'OrbitRoboto',
+                          fontSize: pillHeight * 0.50,
+                          fontWeight: FontWeight.w900,
+                          height: 1,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                child: SizedBox(
+                  width: gemSize,
+                  height: gemSize,
+                  child: Image.asset(
+                    'sprites/gem.png',
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                    cacheWidth: 160,
+                  ),
+                ),
+              ),
+              if (showPlus)
+                Positioned(
+                  right: -2,
+                  child: Container(
+                    width: plusSize,
+                    height: plusSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF63FA24), Color(0xFF12A300)],
+                      ),
+                      border: Border.all(
+                        color: const Color(0xFF072578),
+                        width: 2.0,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x55000000),
+                          blurRadius: 4,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.add_rounded,
+                        color: Colors.white,
+                        size: plusSize * 0.68,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (onTap == null) return body;
+    return Semantics(
+      button: true,
+      label: 'Open Space Shop',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          _ensureBgmStarted();
+          _playSfx('sounds/click.mp3', volume: 0.8);
+          onTap();
+        },
+        child: body,
       ),
     );
   }
@@ -1653,10 +1989,47 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             _bestScoreBadge(width: badgeWidth),
+                            _gemHudPill(
+                              height: math.min(
+                                40.0,
+                                badgeWidth * 0.25,
+                              ),
+                              onTap: () => setState(() => _shopOpen = true),
+                            ),
                             _homeSettingsButton(badgeWidth: badgeWidth),
                           ],
                         ),
                       ),
+                      if (_headStartCharges > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF1E9BFF), Color(0xFF0A66D6)],
+                              ),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: const Color(0xFFFFB422),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Text(
+                              'HEAD START READY ×$_headStartCharges',
+                              style: const TextStyle(
+                                fontFamily: 'OrbitRoboto',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.6,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, body) {
@@ -1708,6 +2081,13 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     ],
                   ),
                   if (_settingsOpen) _settingsDialog(),
+                  Positioned(
+                    right: horizontalPad,
+                    bottom: 8,
+                    child: _homeGuideButton(
+                      width: math.min(safe.maxWidth * .22, 92.0),
+                    ),
+                  ),
                 ],
               );
             },
@@ -1752,6 +2132,1015 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   Widget _homePlayButton({required double width}) =>
       _gamePillButton('PLAY', _startGame, width: width);
+
+  Widget _homeGuideButton({required double width}) => Semantics(
+    button: true,
+    label: 'How to Play Guide',
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        _ensureBgmStarted();
+        _playSfx('sounds/click.mp3', volume: 0.8);
+        setState(() => _guideOpen = true);
+      },
+      child: SizedBox(
+        width: width,
+        child: Image.asset(
+          'sprites/guide-button.png',
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          cacheWidth: 320,
+        ),
+      ),
+    ),
+  );
+
+  Widget _guideDialog() => Positioned.fill(
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: ColoredBox(
+        color: const Color(0xC8040818),
+        child: SafeArea(
+          child: Center(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final panelWidth = math
+                    .min(constraints.maxWidth * .92, 420.0)
+                    .toDouble();
+                final panelHeight = math
+                    .min(constraints.maxHeight * .82, 590.0)
+                    .toDouble();
+                return Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.topCenter,
+                  children: [
+                    Container(
+                      width: panelWidth,
+                      height: panelHeight,
+                      margin: const EdgeInsets.only(top: 26),
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xFFFFD038), Color(0xFFFF7A00)],
+                        ),
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(
+                          color: const Color(0xFF072578),
+                          width: 2.6,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0xAA000000),
+                            blurRadius: 24,
+                            offset: Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(12, 34, 12, 12),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF23A6FF), Color(0xFF0453CE)],
+                          ),
+                          borderRadius: BorderRadius.circular(23),
+                        ),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF8EE),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: const Color(0xFF8CD5FF),
+                                    width: 2,
+                                  ),
+                                ),
+                                child: ListView(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    12,
+                                    12,
+                                    10,
+                                  ),
+                                  children: [
+                                    _guideStepCard(
+                                      step: 1,
+                                      title: 'Aim & Tap to Hop',
+                                      body:
+                                          'Follow the dotted aim line around your planet. When it turns mint green toward the next planet, tap anywhere to launch! Don\'t fly off-screen.',
+                                      trailing: Container(
+                                        width: 50,
+                                        height: 50,
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF0B1C52),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                        child: Image.asset(
+                                          'sprites/02-takeoff.png',
+                                          fit: BoxFit.contain,
+                                        ),
+                                      ),
+                                    ),
+                                    _guideStepCard(
+                                      step: 2,
+                                      title: 'Auto-Hop Stars (X2 / X3)',
+                                      body:
+                                          'Catch X2 or X3 stars on normal planets to trigger Auto-Hop — your astronaut automatically aims and jumps for 2 or 3 planets!',
+                                      trailing: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Image.asset(
+                                            'sprites/powerup-x2.png',
+                                            width: 30,
+                                            height: 30,
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Image.asset(
+                                            'sprites/powerup-x3.png',
+                                            width: 30,
+                                            height: 30,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    _guideStepCard(
+                                      step: 3,
+                                      title: 'Special Planets',
+                                      body:
+                                          '• Freeze: Slows rotation so you can aim carefully.\n• Bomb: 3-second countdown on landing — jump before it blasts!\n• Mystery: Moves, shakes, or reverses spin direction.',
+                                      trailing: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Image.asset(
+                                            'planets/planet-special-freeze.png',
+                                            width: 26,
+                                            height: 26,
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Image.asset(
+                                            'planets/planet-bomb-clean.png',
+                                            width: 26,
+                                            height: 26,
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Image.asset(
+                                            'planets/planet-special-mystery.png',
+                                            width: 26,
+                                            height: 26,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    _guideStepCard(
+                                      step: 4,
+                                      title: 'Collect & Earn Gems',
+                                      body:
+                                          'Grab glowing Gems orbiting planets! You also earn +1 Bonus Gem every 10 score, plus +2 Bonus Gems when you beat your Best Score.',
+                                      trailing: Container(
+                                        width: 50,
+                                        height: 50,
+                                        padding: const EdgeInsets.all(7),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF0B1C52),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                        child: Image.asset(
+                                          'sprites/gem.png',
+                                          fit: BoxFit.contain,
+                                        ),
+                                      ),
+                                    ),
+                                    _guideStepCard(
+                                      step: 5,
+                                      title: 'Space Shop & Revive',
+                                      body:
+                                          'Tap the Gem pill (+) to unlock Astronaut Suits, Flight Trails, and 2x Auto-Hop Head Starts. Crashed? Revive with 5 Gems or watch a short Ad!',
+                                      isLast: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                _playSfx('sounds/click.mp3', volume: 0.8);
+                                setState(() => _guideOpen = false);
+                              },
+                              child: Container(
+                                width: panelWidth * 0.56,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color(0xFF63FA24),
+                                      Color(0xFF12A300),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(26),
+                                  border: Border.all(
+                                    color: const Color(0xFFFFCA28),
+                                    width: 2.6,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x66000000),
+                                      blurRadius: 8,
+                                      offset: Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                alignment: Alignment.center,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    Text(
+                                      'GOT IT!',
+                                      style: TextStyle(
+                                        fontFamily: 'OrbitRoboto',
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.8,
+                                        foreground: Paint()
+                                          ..style = PaintingStyle.stroke
+                                          ..strokeWidth = 4
+                                          ..color = const Color(0xFF0A4D00),
+                                      ),
+                                    ),
+                                    const Text(
+                                      'GOT IT!',
+                                      style: TextStyle(
+                                        fontFamily: 'OrbitRoboto',
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.8,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: -12,
+                      left: 6,
+                      child: IgnorePointer(
+                        child: Image.asset(
+                          'sprites/01-idle.png',
+                          width: 68,
+                          height: 68,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF28A7FF), Color(0xFF0352CC)],
+                          ),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: const Color(0xFFFFCA28),
+                            width: 2.8,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x66000000),
+                              blurRadius: 8,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Text(
+                              'GUIDE',
+                              style: TextStyle(
+                                fontFamily: 'OrbitRoboto',
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.0,
+                                foreground: Paint()
+                                  ..style = PaintingStyle.stroke
+                                  ..strokeWidth = 4.5
+                                  ..color = const Color(0xFF072578),
+                              ),
+                            ),
+                            const Text(
+                              'GUIDE',
+                              style: TextStyle(
+                                fontFamily: 'OrbitRoboto',
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.0,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 10,
+                      right: -4,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          _playSfx('sounds/click.mp3', volume: 0.8);
+                          setState(() => _guideOpen = false);
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFFFF594F), Color(0xFFC9120B)],
+                            ),
+                            border: Border.all(
+                              color: const Color(0xFFFFCA28),
+                              width: 2.4,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x66000000),
+                                blurRadius: 6,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _guideStepCard({
+    required int step,
+    required String title,
+    required String body,
+    Widget? trailing,
+    bool isLast = false,
+  }) => Container(
+    padding: const EdgeInsets.only(bottom: 10),
+    margin: EdgeInsets.only(bottom: isLast ? 0 : 10),
+    decoration: BoxDecoration(
+      border: isLast
+          ? null
+          : const Border(
+              bottom: BorderSide(color: Color(0xFFE7D9C6), width: 1.2),
+            ),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF28A7FF), Color(0xFF0453CE)],
+            ),
+            border: Border.all(color: const Color(0xFF072578), width: 1.4),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            '$step',
+            style: const TextStyle(
+              fontFamily: 'OrbitRoboto',
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontFamily: 'OrbitRoboto',
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF0B1E5B),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                body,
+                style: const TextStyle(
+                  fontFamily: 'OrbitRoboto',
+                  fontSize: 11.8,
+                  height: 1.38,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF283A73),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: 8),
+          trailing,
+        ],
+      ],
+    ),
+  );
+
+  void _buyOrEquipSkin(AstronautSkin skin) {
+    _playSfx('sounds/click.mp3', volume: 0.8);
+    if (_ownedSkins.contains(skin.id)) {
+      setState(() => _equippedSkinId = skin.id);
+      unawaited(_saveShopState());
+      return;
+    }
+    if (_gems < skin.cost) return;
+    _playSfx('sounds/powerup.mp3', volume: 0.85);
+    setState(() {
+      _gems -= skin.cost;
+      _gemsNotifier.value = _gems;
+      _ownedSkins.add(skin.id);
+      _equippedSkinId = skin.id;
+    });
+    unawaited(_saveShopState());
+  }
+
+  void _buyOrEquipTrail(TrailStyle trail) {
+    _playSfx('sounds/click.mp3', volume: 0.8);
+    if (_ownedTrails.contains(trail.id)) {
+      setState(() => _equippedTrailId = trail.id);
+      unawaited(_saveShopState());
+      return;
+    }
+    if (_gems < trail.cost) return;
+    _playSfx('sounds/powerup.mp3', volume: 0.85);
+    setState(() {
+      _gems -= trail.cost;
+      _gemsNotifier.value = _gems;
+      _ownedTrails.add(trail.id);
+      _equippedTrailId = trail.id;
+    });
+    unawaited(_saveShopState());
+  }
+
+  void _buyHeadStart() {
+    if (_gems < kHeadStartCost) return;
+    _playSfx('sounds/powerup.mp3', volume: 0.85);
+    setState(() {
+      _gems -= kHeadStartCost;
+      _gemsNotifier.value = _gems;
+      _headStartCharges++;
+    });
+    unawaited(_saveShopState());
+  }
+
+  Widget _shopDialog() => Positioned.fill(
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: ColoredBox(
+        color: const Color(0xC8040818),
+        child: SafeArea(
+          child: Center(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final panelWidth = math
+                    .min(constraints.maxWidth * .92, 420.0)
+                    .toDouble();
+                final panelHeight = math
+                    .min(constraints.maxHeight * .82, 560.0)
+                    .toDouble();
+                return Container(
+                  width: panelWidth,
+                  height: panelHeight,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF13245B), Color(0xFF0A1336)],
+                    ),
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(
+                      color: const Color(0xFF28A7FF),
+                      width: 2.6,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0xAA000000),
+                        blurRadius: 24,
+                        offset: Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          const Text(
+                            'SPACE SHOP',
+                            style: TextStyle(
+                              fontFamily: 'OrbitRoboto',
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.8,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const Spacer(),
+                          _gemHudPill(height: 30, showPlus: false),
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              _playSfx('sounds/click.mp3', volume: 0.8);
+                              setState(() => _shopOpen = false);
+                            },
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFF1B347A),
+                                border: Border.all(
+                                  color: const Color(0xFF5DC4FF),
+                                  width: 1.8,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.close_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(child: _shopTabButton('SUITS', 0)),
+                          const SizedBox(width: 8),
+                          Expanded(child: _shopTabButton('TRAILS', 1)),
+                          const SizedBox(width: 8),
+                          Expanded(child: _shopTabButton('BOOST', 2)),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: ListView(
+                          padding: EdgeInsets.zero,
+                          children: [
+                            if (_shopTab == 0)
+                              for (final skin in kAstronautSkins)
+                                _buildSkinRow(skin),
+                            if (_shopTab == 1)
+                              for (final trail in kTrailStyles)
+                                _buildTrailRow(trail),
+                            if (_shopTab == 2) ...[
+                              _buildHeadStartCard(),
+                              const SizedBox(height: 10),
+                              _buildEarnGemsInfoCard(),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _shopTabButton(String label, int index) {
+    final active = _shopTab == index;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        _playSfx('sounds/click.mp3', volume: 0.7);
+        setState(() => _shopTab = index);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          gradient: active
+              ? const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF28A7FF), Color(0xFF0A66D6)],
+                )
+              : null,
+          color: active ? null : const Color(0xFF0D1B4A),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: active ? const Color(0xFFFFB422) : const Color(0xFF2A4596),
+            width: active ? 2.0 : 1.4,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.6,
+            color: active ? Colors.white : const Color(0xFF9CB4EC),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSkinRow(AstronautSkin skin) {
+    final owned = _ownedSkins.contains(skin.id);
+    final equipped = _equippedSkinId == skin.id;
+    final canAfford = _gems >= skin.cost;
+    return _shopRowShell(
+      equipped: equipped,
+      leading: Container(
+        width: 48,
+        height: 48,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A1438),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: skin.previewColor.withValues(alpha: 0.75),
+            width: 1.6,
+          ),
+        ),
+        child: ColorFiltered(
+          colorFilter:
+              skin.colorFilter ??
+              const ColorFilter.mode(Colors.transparent, BlendMode.dst),
+          child: Image.asset('sprites/03-orbit.png', fit: BoxFit.contain),
+        ),
+      ),
+      title: skin.name,
+      subtitle: owned
+          ? (equipped ? 'Currently equipped' : 'Unlocked')
+          : 'Astronaut suit style',
+      action: _shopActionButton(
+        owned: owned,
+        equipped: equipped,
+        cost: skin.cost,
+        canAfford: canAfford,
+        onTap: () => _buyOrEquipSkin(skin),
+      ),
+    );
+  }
+
+  Widget _buildTrailRow(TrailStyle trail) {
+    final owned = _ownedTrails.contains(trail.id);
+    final equipped = _equippedTrailId == trail.id;
+    final canAfford = _gems >= trail.cost;
+    return _shopRowShell(
+      equipped: equipped,
+      leading: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A1438),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: trail.primaryColor.withValues(alpha: 0.75),
+            width: 1.6,
+          ),
+        ),
+        child: Center(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _trailDotPreview(
+                trail.isRainbow ? const Color(0xFFFF59B4) : trail.secondaryColor,
+                8,
+              ),
+              const SizedBox(width: 3),
+              _trailDotPreview(
+                trail.isRainbow ? const Color(0xFFFFD60A) : trail.primaryColor,
+                11,
+              ),
+              const SizedBox(width: 3),
+              _trailDotPreview(
+                trail.isRainbow ? const Color(0xFF38E4FF) : trail.primaryColor,
+                14,
+              ),
+            ],
+          ),
+        ),
+      ),
+      title: trail.name,
+      subtitle: owned
+          ? (equipped ? 'Currently equipped' : 'Unlocked')
+          : 'Flight particle trail',
+      action: _shopActionButton(
+        owned: owned,
+        equipped: equipped,
+        cost: trail.cost,
+        canAfford: canAfford,
+        onTap: () => _buyOrEquipTrail(trail),
+      ),
+    );
+  }
+
+  Widget _trailDotPreview(Color color, double size) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: color,
+      boxShadow: [BoxShadow(color: color.withValues(alpha: 0.7), blurRadius: 5)],
+    ),
+  );
+
+  Widget _buildHeadStartCard() {
+    final canAfford = _gems >= kHeadStartCost;
+    return _shopRowShell(
+      equipped: _headStartCharges > 0,
+      leading: Container(
+        width: 48,
+        height: 48,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A1438),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFFB422), width: 1.6),
+        ),
+        child: Image.asset('sprites/powerup-x2.png', fit: BoxFit.contain),
+      ),
+      title: '2x Auto-Hop Start',
+      subtitle: _headStartCharges > 0
+          ? 'Ready for next run (×$_headStartCharges)'
+          : 'Start next run with 2 auto-hops',
+      action: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: canAfford ? _buyHeadStart : null,
+        child: Opacity(
+          opacity: canAfford ? 1.0 : 0.45,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF63FA24), Color(0xFF12A300)],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF072578), width: 1.8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$kHeadStartCost',
+                  style: const TextStyle(
+                    fontFamily: 'OrbitRoboto',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Image.asset('sprites/gem.png', width: 15, height: 15),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEarnGemsInfoCard() => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xAA0A1438),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFF284699), width: 1.4),
+    ),
+    child: const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'HOW TO EARN GEMS',
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            fontSize: 12,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.5,
+            color: Color(0xFF7CE8FF),
+          ),
+        ),
+        SizedBox(height: 6),
+        Text(
+          '• Catch glowing gems orbiting planets\n• +1 Bonus Gem every 10 planets hopped\n• +2 Bonus Gems when you beat your Best Score',
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            fontSize: 12,
+            height: 1.45,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFFC9D8FA),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _shopRowShell({
+    required bool equipped,
+    required Widget leading,
+    required String title,
+    required String subtitle,
+    required Widget action,
+  }) => Container(
+    margin: const EdgeInsets.only(bottom: 9),
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFF0E1D4D),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(
+        color: equipped ? const Color(0xFFFFB422) : const Color(0xFF24408E),
+        width: equipped ? 2.0 : 1.4,
+      ),
+    ),
+    child: Row(
+      children: [
+        leading,
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontFamily: 'OrbitRoboto',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  fontFamily: 'OrbitRoboto',
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF9CB4EC),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        action,
+      ],
+    ),
+  );
+
+  Widget _shopActionButton({
+    required bool owned,
+    required bool equipped,
+    required int cost,
+    required bool canAfford,
+    required VoidCallback onTap,
+  }) {
+    if (equipped) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A3A8A),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFFB422), width: 1.5),
+        ),
+        child: const Text(
+          'EQUIPPED',
+          style: TextStyle(
+            fontFamily: 'OrbitRoboto',
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            color: Color(0xFFFFD60A),
+          ),
+        ),
+      );
+    }
+    if (owned) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF28A7FF), Color(0xFF0A66D6)],
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFF072578), width: 1.6),
+          ),
+          child: const Text(
+            'EQUIP',
+            style: TextStyle(
+              fontFamily: 'OrbitRoboto',
+              fontSize: 11.5,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      );
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: canAfford ? onTap : null,
+      child: Opacity(
+        opacity: canAfford ? 1.0 : 0.45,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF63FA24), Color(0xFF12A300)],
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFF072578), width: 1.6),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$cost',
+                style: const TextStyle(
+                  fontFamily: 'OrbitRoboto',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Image.asset('sprites/gem.png', width: 15, height: 15),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _settingsDialog() => Positioned.fill(
     child: GestureDetector(
@@ -2192,6 +3581,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
               .min(constraints.maxWidth * .96, constraints.maxHeight * 2 / 3)
               .toDouble();
           final height = width * 1.5;
+          final totalRunGems = _runCollectedGems + _runMilestoneGems;
           return Stack(
             children: [
               Center(
@@ -2252,6 +3642,125 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         }),
                       ),
                     ],
+                  ),
+                ),
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (totalRunGems > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC0D1C4D),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFF28A7FF),
+                              width: 1.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Image.asset(
+                                'sprites/gem.png',
+                                width: 18,
+                                height: 18,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '+$totalRunGems EARNED',
+                                style: const TextStyle(
+                                  fontFamily: 'OrbitRoboto',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF7CE8FF),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      _gemHudPill(
+                        height: 36,
+                        onTap: () => setState(() => _shopOpen = true),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: math.max(14.0, MediaQuery.paddingOf(context).bottom + 8),
+                child: Center(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _gems >= kGemReviveCost ? _reviveWithGems : null,
+                    child: Opacity(
+                      opacity: _gems >= kGemReviveCost ? 1.0 : 0.45,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF1E9BFF), Color(0xFF0A66D6)],
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: const Color(0xFFFFB422),
+                            width: 2.2,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x88000000),
+                              blurRadius: 10,
+                              offset: Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'REVIVE WITH ',
+                              style: TextStyle(
+                                fontFamily: 'OrbitRoboto',
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.5,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              '$kGemReviveCost ',
+                              style: const TextStyle(
+                                fontFamily: 'OrbitRoboto',
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFFFD60A),
+                              ),
+                            ),
+                            Image.asset(
+                              'sprites/gem.png',
+                              width: 18,
+                              height: 18,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -2496,6 +4005,8 @@ class _StarFieldPainter extends CustomPainter {
 class _GameWorldPainter extends CustomPainter {
   static final Paint _spritePaint = Paint()
     ..filterQuality = FilterQuality.medium;
+  static final Paint _astronautPaint = Paint()
+    ..filterQuality = FilterQuality.medium;
   static final Paint _aimAlignedPaint = Paint()
     ..color = _mint.withValues(alpha: .9);
   static final Paint _aimIdlePaint = Paint()
@@ -2585,6 +4096,8 @@ class _GameWorldPainter extends CustomPainter {
     required this.powerupAssets,
     required this.poses,
     required this.decodedSprites,
+    required this.astronautColorFilter,
+    required this.trailStyle,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
@@ -2609,6 +4122,8 @@ class _GameWorldPainter extends CustomPainter {
   final Map<int, String> powerupAssets;
   final Map<String, String> poses;
   final Map<String, ui.Image> decodedSprites;
+  final ColorFilter? Function() astronautColorFilter;
+  final TrailStyle Function() trailStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2719,15 +4234,65 @@ class _GameWorldPainter extends CustomPainter {
           canvas.restore();
         }
       }
+
+      if (planet.hasGem && !planet.gemCollected) {
+        final gemImg = decodedSprites['sprites/gem.png'];
+        if (gemImg != null) {
+          final surfaceRadius =
+              planet.radius * planetSurfaceFactors[planet.artIndex];
+          final gemDist = (surfaceRadius + 16.0) * scale;
+          final gemAngle = planet.gemAngle + planet.rotation;
+          final gemX = screenX + math.cos(gemAngle) * gemDist;
+          final gemY = screenY + math.sin(gemAngle) * gemDist;
+          final pulse = 1.0 + 0.08 * math.sin(frameTime * 5.2);
+          final gemDrawW = 30.0 * scale * pulse;
+          final gemDrawH = gemDrawW * (gemImg.height / gemImg.width);
+          _effectSparkPaint.color = const Color(0xFF18B8FF).withValues(
+            alpha: 0.24 + 0.10 * math.sin(frameTime * 5.2),
+          );
+          canvas.drawCircle(
+            Offset(gemX, gemY),
+            gemDrawW * 0.68,
+            _effectSparkPaint,
+          );
+          final gemSrc = Rect.fromLTWH(
+            0,
+            0,
+            gemImg.width.toDouble(),
+            gemImg.height.toDouble(),
+          );
+          final gemDst = Rect.fromCenter(
+            center: Offset.zero,
+            width: gemDrawW,
+            height: gemDrawH,
+          );
+          canvas.save();
+          canvas.translate(gemX, gemY);
+          canvas.rotate(gemAngle + math.pi / 2);
+          canvas.drawImageRect(gemImg, gemSrc, gemDst, _spritePaint);
+          canvas.restore();
+        }
+      }
     }
 
-    for (final dot in trailDots()) {
+    final activeTrail = trailStyle();
+    final currentTrailDots = trailDots();
+    for (var i = 0; i < currentTrailDots.length; i++) {
+      final dot = currentTrailDots[i];
       final t = (dot.age / _TrailDot.duration).clamp(0.0, 1.0);
       final alpha = (1 - t) * 0.78;
       final r = (8.5 * (1 - t * 0.75)) * scale;
-      _effectSparkPaint.color =
-          (t < 0.45 ? const Color(0xFF47C5FF) : const Color(0xFF8CE0CD))
-              .withValues(alpha: alpha);
+      final Color dotColor;
+      if (activeTrail.isRainbow) {
+        final hue = ((frameTime * 240 + i * 28) % 360).toDouble();
+        dotColor = HSVColor.fromAHSV(alpha, hue, 0.85, 1.0).toColor();
+      } else {
+        dotColor = (t < 0.45
+                ? activeTrail.primaryColor
+                : activeTrail.secondaryColor)
+            .withValues(alpha: alpha);
+      }
+      _effectSparkPaint.color = dotColor;
       canvas.drawCircle(
         Offset(dot.x * scale, (dot.y - frameCameraY) * scale),
         r,
@@ -2857,10 +4422,11 @@ class _GameWorldPainter extends CustomPainter {
       height: fittedH,
     );
 
+    _astronautPaint.colorFilter = astronautColorFilter();
     canvas.save();
     canvas.translate(x * scale, (y - frameCameraY) * scale);
     canvas.rotate(angle + math.pi / 2);
-    canvas.drawImageRect(img, src, dst, _spritePaint);
+    canvas.drawImageRect(img, src, dst, _astronautPaint);
     canvas.restore();
   }
 

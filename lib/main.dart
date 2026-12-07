@@ -199,6 +199,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/gem.png',
     'sprites/guide-button.png',
     'sprites/shop-icon.png',
+    'sprites/hud-gem-pill.png',
+    'sprites/guide-dialog.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
@@ -208,6 +210,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/gem.png': 160,
     'sprites/guide-button.png': 320,
     'sprites/shop-icon.png': 256,
+    'sprites/hud-gem-pill.png': 512,
+    'sprites/guide-dialog.png': 909,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -269,6 +273,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   bool _milestoneGemsAwarded = false;
   bool _shopOpen = false;
   bool _guideOpen = false;
+  int _guidePage = 0;
   int _shopTab = 0;
   final Set<String> _ownedSkins = {'classic'};
   String _equippedSkinId = 'classic';
@@ -1669,59 +1674,30 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     bool showPlus = true,
     VoidCallback? onTap,
   }) {
-    final pillHeight = height.clamp(28.0, 52.0);
-    final gemSize = pillHeight * 1.18;
-    final plusSize = pillHeight * 0.96;
+    final pillHeight = height.clamp(28.0, 54.0);
+    final pillWidth = pillHeight * (512 / 180);
     final body = ValueListenableBuilder<int>(
       valueListenable: _gemsNotifier,
       builder: (context, gems, _) {
         return SizedBox(
-          height: math.max(pillHeight, gemSize),
+          width: pillWidth,
+          height: pillHeight,
           child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.centerLeft,
+            fit: StackFit.expand,
             children: [
-              Container(
-                height: pillHeight,
-                margin: EdgeInsets.only(left: gemSize * 0.34),
-                padding: EdgeInsets.all(2.4),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xFFFFCA28), Color(0xFFFF7A00)],
-                  ),
-                  borderRadius: BorderRadius.circular(pillHeight / 2),
-                  border: Border.all(
-                    color: const Color(0xFF072578),
-                    width: 2.0,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x66000000),
-                      blurRadius: 6,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Container(
-                  padding: EdgeInsets.only(
-                    left: gemSize * 0.62,
-                    right: showPlus ? plusSize * 0.95 : pillHeight * 0.42,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xFF22A6FF), Color(0xFF0353CE)],
-                    ),
-                    borderRadius: BorderRadius.circular(pillHeight / 2),
-                    border: Border.all(
-                      color: const Color(0xFF7AD7FF),
-                      width: 1.0,
-                    ),
-                  ),
-                  alignment: Alignment.center,
+              Image.asset(
+                'sprites/hud-gem-pill.png',
+                fit: BoxFit.fill,
+                filterQuality: FilterQuality.high,
+                cacheWidth: 512,
+              ),
+              Positioned(
+                left: pillWidth * 0.355,
+                top: pillHeight * 0.25,
+                width: pillWidth * 0.36,
+                height: pillHeight * 0.49,
+                child: FittedBox(
+                  fit: BoxFit.contain,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -1729,12 +1705,12 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         '$gems',
                         style: TextStyle(
                           fontFamily: 'OrbitRoboto',
-                          fontSize: pillHeight * 0.50,
+                          fontSize: pillHeight * 0.48,
                           fontWeight: FontWeight.w900,
                           height: 1,
                           foreground: Paint()
                             ..style = PaintingStyle.stroke
-                            ..strokeWidth = pillHeight * 0.14
+                            ..strokeWidth = pillHeight * 0.13
                             ..color = const Color(0xFF072578),
                         ),
                       ),
@@ -1742,7 +1718,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         '$gems',
                         style: TextStyle(
                           fontFamily: 'OrbitRoboto',
-                          fontSize: pillHeight * 0.50,
+                          fontSize: pillHeight * 0.48,
                           fontWeight: FontWeight.w900,
                           height: 1,
                           color: Colors.white,
@@ -1752,53 +1728,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   ),
                 ),
               ),
-              Positioned(
-                left: 0,
-                child: SizedBox(
-                  width: gemSize,
-                  height: gemSize,
-                  child: Image.asset(
-                    'sprites/gem.png',
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.high,
-                    cacheWidth: 160,
-                  ),
-                ),
-              ),
-              if (showPlus)
-                Positioned(
-                  right: -2,
-                  child: Container(
-                    width: plusSize,
-                    height: plusSize,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFF63FA24), Color(0xFF12A300)],
-                      ),
-                      border: Border.all(
-                        color: const Color(0xFF072578),
-                        width: 2.0,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x55000000),
-                          blurRadius: 4,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.add_rounded,
-                        color: Colors.white,
-                        size: plusSize * 0.68,
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
         );
@@ -2172,7 +2101,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       onTap: () {
         _ensureBgmStarted();
         _playSfx('sounds/click.mp3', volume: 0.8);
-        setState(() => _guideOpen = true);
+        setState(() {
+          _guidePage = 0;
+          _guideOpen = true;
+        });
       },
       child: SizedBox(
         width: width,
@@ -2193,356 +2125,177 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       child: ColoredBox(
         color: const Color(0xC8040818),
         child: SafeArea(
-          child: Center(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final panelWidth = math
-                    .min(constraints.maxWidth * .92, 420.0)
-                    .toDouble();
-                final panelHeight = math
-                    .min(constraints.maxHeight * .82, 590.0)
-                    .toDouble();
-                return Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.topCenter,
-                  children: [
-                    Container(
-                      width: panelWidth,
-                      height: panelHeight,
-                      margin: const EdgeInsets.only(top: 26),
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Color(0xFFFFD038), Color(0xFFFF7A00)],
-                        ),
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(
-                          color: const Color(0xFF072578),
-                          width: 2.6,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0xAA000000),
-                            blurRadius: 24,
-                            offset: Offset(0, 10),
-                          ),
-                        ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const aspect = 909 / 985;
+              final width = math
+                  .min(
+                    math.min(constraints.maxWidth * .95, 430.0),
+                    constraints.maxHeight * .88 * aspect,
+                  )
+                  .toDouble();
+              final height = width / aspect;
+              return Center(
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        'sprites/guide-dialog.png',
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.high,
+                        cacheWidth: 909,
                       ),
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(12, 34, 12, 12),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFF23A6FF), Color(0xFF0453CE)],
-                          ),
-                          borderRadius: BorderRadius.circular(23),
-                        ),
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFF8EE),
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(
-                                    color: const Color(0xFF8CD5FF),
-                                    width: 2,
-                                  ),
-                                ),
-                                child: ListView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    12,
-                                    12,
-                                    10,
-                                  ),
-                                  children: [
-                                    _guideStepCard(
-                                      step: 1,
-                                      title: 'Aim & Tap to Hop',
-                                      body:
-                                          'Follow the dotted aim line around your planet. When it turns mint green toward the next planet, tap anywhere to launch! Don\'t fly off-screen.',
-                                      trailing: Container(
-                                        width: 50,
-                                        height: 50,
-                                        padding: const EdgeInsets.all(5),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF0B1C52),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: Image.asset(
-                                          'sprites/02-takeoff.png',
-                                          fit: BoxFit.contain,
-                                        ),
-                                      ),
-                                    ),
-                                    _guideStepCard(
-                                      step: 2,
-                                      title: 'Auto-Hop Stars (X2 / X3)',
-                                      body:
-                                          'Catch X2 or X3 stars on normal planets to trigger Auto-Hop — your astronaut automatically aims and jumps for 2 or 3 planets!',
-                                      trailing: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Image.asset(
-                                            'sprites/powerup-x2.png',
-                                            width: 30,
-                                            height: 30,
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Image.asset(
-                                            'sprites/powerup-x3.png',
-                                            width: 30,
-                                            height: 30,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    _guideStepCard(
-                                      step: 3,
-                                      title: 'Special Planets',
-                                      body:
-                                          '• Freeze: Slows rotation so you can aim carefully.\n• Bomb: 3-second countdown on landing — jump before it blasts!\n• Mystery: Moves, shakes, or reverses spin direction.',
-                                      trailing: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Image.asset(
-                                            'planets/planet-special-freeze.png',
-                                            width: 26,
-                                            height: 26,
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Image.asset(
-                                            'planets/planet-bomb-clean.png',
-                                            width: 26,
-                                            height: 26,
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Image.asset(
-                                            'planets/planet-special-mystery.png',
-                                            width: 26,
-                                            height: 26,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    _guideStepCard(
-                                      step: 4,
-                                      title: 'Collect & Earn Gems',
-                                      body:
-                                          'Grab glowing Gems orbiting planets! You also earn +1 Bonus Gem every 10 score, plus +2 Bonus Gems when you beat your Best Score.',
-                                      trailing: Container(
-                                        width: 50,
-                                        height: 50,
-                                        padding: const EdgeInsets.all(7),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF0B1C52),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: Image.asset(
-                                          'sprites/gem.png',
-                                          fit: BoxFit.contain,
-                                        ),
-                                      ),
-                                    ),
-                                    _guideStepCard(
-                                      step: 5,
-                                      title: 'Space Shop & Revive',
-                                      body:
-                                          'Tap the Gem pill (+) to unlock Astronaut Suits, Flight Trails, and 2x Auto-Hop Head Starts. Crashed? Revive with 5 Gems or watch a short Ad!',
-                                      isLast: true,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                      if (_guidePage == 1)
+                        Positioned(
+                          left: width * 0.068,
+                          top: height * 0.272,
+                          width: width * 0.864,
+                          height: height * 0.495,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF8EE),
+                              borderRadius: BorderRadius.circular(18),
                             ),
-                            const SizedBox(height: 10),
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                _playSfx('sounds/click.mp3', volume: 0.8);
-                                setState(() => _guideOpen = false);
-                              },
-                              child: Container(
-                                width: panelWidth * 0.56,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Color(0xFF63FA24),
-                                      Color(0xFF12A300),
+                            child: ListView(
+                              padding: const EdgeInsets.fromLTRB(
+                                12,
+                                10,
+                                12,
+                                34,
+                              ),
+                              children: [
+                                _guideStepCard(
+                                  step: 4,
+                                  title: 'Auto-Hop Stars (X2 / X3)',
+                                  body:
+                                      'Catch X2 or X3 stars on normal planets for automatic aiming & hopping!',
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Image.asset(
+                                        'sprites/powerup-x2.png',
+                                        width: 28,
+                                        height: 28,
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Image.asset(
+                                        'sprites/powerup-x3.png',
+                                        width: 28,
+                                        height: 28,
+                                      ),
                                     ],
                                   ),
-                                  borderRadius: BorderRadius.circular(26),
-                                  border: Border.all(
-                                    color: const Color(0xFFFFCA28),
-                                    width: 2.6,
+                                ),
+                                _guideStepCard(
+                                  step: 5,
+                                  title: 'Special Planets',
+                                  body:
+                                      'Freeze slows orbit • Bomb blasts in 3s • Mystery moves or flips spin!',
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Image.asset(
+                                        'planets/planet-special-freeze.png',
+                                        width: 24,
+                                        height: 24,
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Image.asset(
+                                        'planets/planet-bomb-clean.png',
+                                        width: 24,
+                                        height: 24,
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Image.asset(
+                                        'planets/planet-special-mystery.png',
+                                        width: 24,
+                                        height: 24,
+                                      ),
+                                    ],
                                   ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x66000000),
-                                      blurRadius: 8,
-                                      offset: Offset(0, 4),
-                                    ),
-                                  ],
                                 ),
-                                alignment: Alignment.center,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Text(
-                                      'GOT IT!',
-                                      style: TextStyle(
-                                        fontFamily: 'OrbitRoboto',
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.8,
-                                        foreground: Paint()
-                                          ..style = PaintingStyle.stroke
-                                          ..strokeWidth = 4
-                                          ..color = const Color(0xFF0A4D00),
-                                      ),
-                                    ),
-                                    const Text(
-                                      'GOT IT!',
-                                      style: TextStyle(
-                                        fontFamily: 'OrbitRoboto',
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.8,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ],
+                                _guideStepCard(
+                                  step: 6,
+                                  title: 'Gems, Space Shop & Revive',
+                                  body:
+                                      'Catch orbiting Gems (+1 every 10 score, +2 on New Best). Unlock Suits, Trails & Head Starts in Shop, or Revive for 5 Gems!',
+                                  trailing: Image.asset(
+                                    'sprites/gem.png',
+                                    width: 30,
+                                    height: 30,
+                                  ),
+                                  isLast: true,
                                 ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        right: width * 0.085,
+                        top: height * 0.722,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            _playSfx('sounds/click.mp3', volume: 0.75);
+                            setState(() => _guidePage = _guidePage == 0 ? 1 : 0);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF28A7FF), Color(0xFF0453CE)],
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color(0xFFFFCA28),
+                                width: 1.6,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: -12,
-                      left: 6,
-                      child: IgnorePointer(
-                        child: Image.asset(
-                          'sprites/01-idle.png',
-                          width: 68,
-                          height: 68,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFF28A7FF), Color(0xFF0352CC)],
-                          ),
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: const Color(0xFFFFCA28),
-                            width: 2.8,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x66000000),
-                              blurRadius: 8,
-                              offset: Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Text(
-                              'GUIDE',
-                              style: TextStyle(
+                            child: Text(
+                              _guidePage == 0
+                                  ? 'MORE TIPS (2/2) →'
+                                  : '← BACK (1/2)',
+                              style: const TextStyle(
                                 fontFamily: 'OrbitRoboto',
-                                fontSize: 22,
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w900,
-                                letterSpacing: 1.0,
-                                foreground: Paint()
-                                  ..style = PaintingStyle.stroke
-                                  ..strokeWidth = 4.5
-                                  ..color = const Color(0xFF072578),
-                              ),
-                            ),
-                            const Text(
-                              'GUIDE',
-                              style: TextStyle(
-                                fontFamily: 'OrbitRoboto',
-                                fontSize: 22,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.0,
                                 color: Colors.white,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 10,
-                      right: -4,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          _playSfx('sounds/click.mp3', volume: 0.8);
-                          setState(() => _guideOpen = false);
-                        },
-                        child: Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: const LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Color(0xFFFF594F), Color(0xFFC9120B)],
-                            ),
-                            border: Border.all(
-                              color: const Color(0xFFFFCA28),
-                              width: 2.4,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x66000000),
-                                blurRadius: 6,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.close_rounded,
-                            color: Colors.white,
-                            size: 24,
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                );
-              },
-            ),
+                      Positioned(
+                        left: width * 0.80,
+                        top: height * 0.11,
+                        width: width * 0.19,
+                        height: height * 0.17,
+                        child: _settingsTapSpot(
+                          'Close guide',
+                          () => setState(() => _guideOpen = false),
+                        ),
+                      ),
+                      Positioned(
+                        left: width * 0.26,
+                        top: height * 0.785,
+                        width: width * 0.48,
+                        height: height * 0.145,
+                        child: _settingsTapSpot(
+                          'Got it',
+                          () => setState(() => _guideOpen = false),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

@@ -201,6 +201,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-icon.png',
     'sprites/hud-gem-pill.png',
     'sprites/guide-dialog.png',
+    'sprites/shop-dialog.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
@@ -212,6 +213,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-icon.png': 256,
     'sprites/hud-gem-pill.png': 512,
     'sprites/guide-dialog.png': 909,
+    'sprites/shop-dialog.png': 946,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -2408,24 +2410,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     ),
   );
 
-  void _buyOrEquipSkin(AstronautSkin skin) {
-    _playSfx('sounds/click.mp3', volume: 0.8);
-    if (_ownedSkins.contains(skin.id)) {
-      setState(() => _equippedSkinId = skin.id);
-      unawaited(_saveShopState());
-      return;
-    }
-    if (_gems < skin.cost) return;
-    _playSfx('sounds/powerup.mp3', volume: 0.85);
-    setState(() {
-      _gems -= skin.cost;
-      _gemsNotifier.value = _gems;
-      _ownedSkins.add(skin.id);
-      _equippedSkinId = skin.id;
-    });
-    unawaited(_saveShopState());
-  }
-
   void _buyOrEquipTrail(TrailStyle trail) {
     _playSfx('sounds/click.mp3', volume: 0.8);
     if (_ownedTrails.contains(trail.id)) {
@@ -2462,205 +2446,144 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       child: ColoredBox(
         color: const Color(0xC8040818),
         child: SafeArea(
-          child: Center(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final panelWidth = math
-                    .min(constraints.maxWidth * .92, 420.0)
-                    .toDouble();
-                final panelHeight = math
-                    .min(constraints.maxHeight * .82, 560.0)
-                    .toDouble();
-                return Container(
-                  width: panelWidth,
-                  height: panelHeight,
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xFF13245B), Color(0xFF0A1336)],
-                    ),
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(
-                      color: const Color(0xFF28A7FF),
-                      width: 2.6,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0xAA000000),
-                        blurRadius: 24,
-                        offset: Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const aspect = 946 / 925;
+              final width = math
+                  .min(
+                    math.min(constraints.maxWidth * .95, 430.0),
+                    constraints.maxHeight * .86 * aspect,
+                  )
+                  .toDouble();
+              final height = width / aspect;
+              return Center(
+                child: SizedBox(
+                  width: width,
+                  height: height,
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'SPACE SHOP',
-                                style: TextStyle(
-                                  fontFamily: 'OrbitRoboto',
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.8,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          _gemHudPill(height: 30, showPlus: false),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              _playSfx('sounds/click.mp3', volume: 0.8);
-                              setState(() => _shopOpen = false);
-                            },
-                            child: Container(
-                              width: 34,
-                              height: 34,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: const Color(0xFF1B347A),
-                                border: Border.all(
-                                  color: const Color(0xFF5DC4FF),
-                                  width: 1.8,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.close_rounded,
+                      Image.asset(
+                        'sprites/shop-dialog.png',
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.high,
+                        cacheWidth: 946,
+                      ),
+                      Positioned(
+                        left: width * 0.455,
+                        top: height * 0.024,
+                        width: width * 0.11,
+                        height: height * 0.064,
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: _gemsNotifier,
+                          builder: (context, gems, _) => FittedBox(
+                            fit: BoxFit.contain,
+                            child: Text(
+                              '$gems',
+                              style: TextStyle(
+                                fontFamily: 'OrbitRoboto',
+                                fontSize: height * 0.045,
+                                fontWeight: FontWeight.w900,
+                                height: 1,
                                 color: Colors.white,
-                                size: 20,
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(child: _shopTabButton('SUITS', 0)),
-                          const SizedBox(width: 8),
-                          Expanded(child: _shopTabButton('TRAILS', 1)),
-                          const SizedBox(width: 8),
-                          Expanded(child: _shopTabButton('BOOST', 2)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: ListView(
-                          padding: EdgeInsets.zero,
-                          children: [
-                            if (_shopTab == 0)
-                              for (final skin in kAstronautSkins)
-                                _buildSkinRow(skin),
-                            if (_shopTab == 1)
-                              for (final trail in kTrailStyles)
-                                _buildTrailRow(trail),
-                            if (_shopTab == 2) ...[
-                              _buildHeadStartCard(),
-                              const SizedBox(height: 10),
-                              _buildEarnGemsInfoCard(),
-                            ],
-                          ],
                         ),
                       ),
+                      if (_shopTab != 0)
+                        Positioned(
+                          left: width * 0.072,
+                          top: height * 0.372,
+                          width: width * 0.856,
+                          height: height * 0.435,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF06379C),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: ListView(
+                              padding: const EdgeInsets.all(6),
+                              children: [
+                                if (_shopTab == 1)
+                                  for (final trail in kTrailStyles)
+                                    _buildTrailRow(trail),
+                                if (_shopTab == 2) ...[
+                                  _buildHeadStartCard(),
+                                  const SizedBox(height: 8),
+                                  _buildEarnGemsInfoCard(),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (_shopTab != 0)
+                        Positioned(
+                          left: _shopTab == 1 ? width * 0.36 : width * 0.655,
+                          top: height * 0.235,
+                          width: width * 0.285,
+                          height: height * 0.105,
+                          child: IgnorePointer(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                  color: const Color(0xFFFFCA28),
+                                  width: 2.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        left: width * 0.06,
+                        top: height * 0.23,
+                        width: width * 0.29,
+                        height: height * 0.11,
+                        child: _settingsTapSpot('Suits tab', () {
+                          _playSfx('sounds/click.mp3', volume: 0.7);
+                          setState(() => _shopTab = 0);
+                        }),
+                      ),
+                      Positioned(
+                        left: width * 0.355,
+                        top: height * 0.23,
+                        width: width * 0.29,
+                        height: height * 0.11,
+                        child: _settingsTapSpot('Trails tab', () {
+                          _playSfx('sounds/click.mp3', volume: 0.7);
+                          setState(() => _shopTab = 1);
+                        }),
+                      ),
+                      Positioned(
+                        left: width * 0.65,
+                        top: height * 0.23,
+                        width: width * 0.29,
+                        height: height * 0.11,
+                        child: _settingsTapSpot('Boost tab', () {
+                          _playSfx('sounds/click.mp3', volume: 0.7);
+                          setState(() => _shopTab = 2);
+                        }),
+                      ),
+                      Positioned(
+                        left: width * 0.84,
+                        top: height * 0.09,
+                        width: width * 0.15,
+                        height: height * 0.15,
+                        child: _settingsTapSpot('Close shop', () {
+                          setState(() => _shopOpen = false);
+                        }),
+                      ),
                     ],
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ),
       ),
     ),
   );
-
-  Widget _shopTabButton(String label, int index) {
-    final active = _shopTab == index;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        _playSfx('sounds/click.mp3', volume: 0.7);
-        setState(() => _shopTab = index);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 9),
-        decoration: BoxDecoration(
-          gradient: active
-              ? const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFF28A7FF), Color(0xFF0A66D6)],
-                )
-              : null,
-          color: active ? null : const Color(0xFF0D1B4A),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: active ? const Color(0xFFFFB422) : const Color(0xFF2A4596),
-            width: active ? 2.0 : 1.4,
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontFamily: 'OrbitRoboto',
-            fontSize: 12.5,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.6,
-            color: active ? Colors.white : const Color(0xFF9CB4EC),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSkinRow(AstronautSkin skin) {
-    final owned = _ownedSkins.contains(skin.id);
-    final equipped = _equippedSkinId == skin.id;
-    final canAfford = _gems >= skin.cost;
-    return _shopRowShell(
-      equipped: equipped,
-      leading: Container(
-        width: 48,
-        height: 48,
-        padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0A1438),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: skin.previewColor.withValues(alpha: 0.75),
-            width: 1.6,
-          ),
-        ),
-        child: ColorFiltered(
-          colorFilter:
-              skin.colorFilter ??
-              const ColorFilter.mode(Colors.transparent, BlendMode.dst),
-          child: Image.asset('sprites/03-orbit.png', fit: BoxFit.contain),
-        ),
-      ),
-      title: skin.name,
-      subtitle: owned
-          ? (equipped ? 'Currently equipped' : 'Unlocked')
-          : 'Astronaut suit style',
-      action: _shopActionButton(
-        owned: owned,
-        equipped: equipped,
-        cost: skin.cost,
-        canAfford: canAfford,
-        onTap: () => _buyOrEquipSkin(skin),
-      ),
-    );
-  }
 
   Widget _buildTrailRow(TrailStyle trail) {
     final owned = _ownedTrails.contains(trail.id);

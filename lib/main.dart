@@ -206,6 +206,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-btn-equipped.png',
     'sprites/shop-btn-price.png',
     'sprites/free-gems-dialog.png',
+    'sprites/rewarded-ad-dialog.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
@@ -222,6 +223,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-btn-equipped.png': 420,
     'sprites/shop-btn-price.png': 420,
     'sprites/free-gems-dialog.png': 768,
+    'sprites/rewarded-ad-dialog.png': 905,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -3917,69 +3919,126 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     );
   }
 
-  Widget _reviveAdOverlay({String? subtitle}) => Positioned.fill(
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {},
-      child: ColoredBox(
-        color: const Color(0xCC040818),
-        child: Center(
-          child: Container(
-            width: 260,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
-            decoration: BoxDecoration(
-              color: const Color(0xFF101C44),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: const Color(0xFF28A7FF), width: 3),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x88000000),
-                  blurRadius: 18,
-                  offset: Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.ondemand_video_rounded,
-                  color: Color(0xFFFFB300),
-                  size: 42,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'REWARDED AD',
-                  style: TextStyle(
-                    fontFamily: 'OrbitRoboto',
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.6,
+  Widget _reviveAdOverlay({String? subtitle}) {
+    final progress = ((3 - _adSecondsLeft) / 2.0).clamp(0.15, 1.0);
+    return Positioned.fill(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: ColoredBox(
+          color: const Color(0xCC040818),
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const aspect = 905 / 911;
+                final width = math
+                    .min(
+                      math.min(constraints.maxWidth * .88, 360.0),
+                      constraints.maxHeight * .82 * aspect,
+                    )
+                    .toDouble();
+                final height = width / aspect;
+                return Center(
+                  child: SizedBox(
+                    width: width,
+                    height: height,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(
+                          'sprites/rewarded-ad-dialog.png',
+                          fit: BoxFit.fill,
+                          filterQuality: FilterQuality.high,
+                          cacheWidth: _interfaceCacheWidths[
+                              'sprites/rewarded-ad-dialog.png'],
+                        ),
+                        Positioned(
+                          left: width * 0.14,
+                          right: width * 0.14,
+                          top: height * 0.585,
+                          height: height * 0.085,
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                subtitle ?? 'Reviving in $_adSecondsLeft...',
+                                style: TextStyle(
+                                  fontFamily: 'OrbitRoboto',
+                                  fontSize: height * 0.056,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  shadows: const [
+                                    Shadow(
+                                      color: Color(0xCC021033),
+                                      offset: Offset(0, 2),
+                                      blurRadius: 3,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: width * 0.148,
+                          top: height * 0.706,
+                          width: width * 0.704,
+                          height: height * 0.052,
+                          child: Padding(
+                            padding: EdgeInsets.all(height * 0.005),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween<double>(
+                                  begin: 0.15,
+                                  end: progress,
+                                ),
+                                duration: const Duration(milliseconds: 550),
+                                curve: Curves.easeOutCubic,
+                                builder: (context, value, _) => Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FractionallySizedBox(
+                                    widthFactor: value,
+                                    heightFactor: 1,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        gradient: const LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Color(0xFF9DFBFF),
+                                            Color(0xFF1DF2FF),
+                                            Color(0xFF00B8FF),
+                                          ],
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0xAA25F4FF),
+                                            blurRadius: 8,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  subtitle ?? 'Reviving in $_adSecondsLeft...',
-                  style: const TextStyle(
-                    fontFamily: 'OrbitRoboto',
-                    color: Color(0xFFB7C7F0),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const LinearProgressIndicator(
-                  color: Color(0xFF28A7FF),
-                  backgroundColor: Color(0xFF1E326B),
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _gameOverScoreValue(int value, double dialogHeight) {
     final digits = '$value';

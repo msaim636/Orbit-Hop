@@ -6,6 +6,8 @@ class AstronautSkin {
     required this.name,
     required this.cost,
     required this.previewColor,
+    this.spriteAsset,
+    this.shopPreviewAsset,
     this.colorFilter,
   });
 
@@ -13,7 +15,11 @@ class AstronautSkin {
   final String name;
   final int cost;
   final Color previewColor;
+  final String? spriteAsset;
+  final String? shopPreviewAsset;
   final ColorFilter? colorFilter;
+
+  String? get displayAsset => spriteAsset ?? shopPreviewAsset;
 }
 
 class TrailStyle {
@@ -35,7 +41,7 @@ class TrailStyle {
 }
 
 const int kGemReviveCost = 5;
-const int kHeadStartCost = 3;
+const int kHeadStartCost = 15;
 const int kHeadStartHops = 2;
 
 const List<AstronautSkin> kAstronautSkins = [
@@ -44,36 +50,68 @@ const List<AstronautSkin> kAstronautSkins = [
     name: 'Classic',
     cost: 0,
     previewColor: Color(0xFFE6EEFF),
+    shopPreviewAsset: 'sprites/01-idle.png',
   ),
   AstronautSkin(
-    id: 'neon_cyan',
-    name: 'Neon Cyan',
-    cost: 5,
-    previewColor: Color(0xFF38E4FF),
-    colorFilter: ColorFilter.mode(Color(0x5522D3EE), BlendMode.srcATop),
+    id: 'red_explorer',
+    name: 'Red Explorer',
+    cost: 25,
+    previewColor: Color(0xFFE53935),
+    spriteAsset: 'sprites/skin-red-explorer.png',
   ),
   AstronautSkin(
-    id: 'solar_gold',
-    name: 'Solar Gold',
-    cost: 15,
-    previewColor: Color(0xFFFFC13B),
-    colorFilter: ColorFilter.mode(Color(0x5CFFAE00), BlendMode.srcATop),
-  ),
-  AstronautSkin(
-    id: 'crimson_nova',
-    name: 'Crimson Nova',
-    cost: 30,
-    previewColor: Color(0xFFFF4D6D),
-    colorFilter: ColorFilter.mode(Color(0x5CFF2E55), BlendMode.srcATop),
-  ),
-  AstronautSkin(
-    id: 'shadow_void',
-    name: 'Shadow Void',
+    id: 'desert_ranger',
+    name: 'Desert Ranger',
     cost: 50,
-    previewColor: Color(0xFF9D4EDD),
-    colorFilter: ColorFilter.mode(Color(0x666D28D9), BlendMode.srcATop),
+    previewColor: Color(0xFFFF8F00),
+    spriteAsset: 'sprites/skin-desert-ranger.png',
+  ),
+  AstronautSkin(
+    id: 'frost_parka',
+    name: 'Frost Parka',
+    cost: 75,
+    previewColor: Color(0xFF38B6FF),
+    spriteAsset: 'sprites/skin-frost-parka.png',
+  ),
+  AstronautSkin(
+    id: 'neon_beat',
+    name: 'Neon Beat',
+    cost: 125,
+    previewColor: Color(0xFFC026D3),
+    spriteAsset: 'sprites/skin-neon-beat.png',
+  ),
+  AstronautSkin(
+    id: 'cyber_knight',
+    name: 'Cyber Knight',
+    cost: 200,
+    previewColor: Color(0xFF94A3B8),
+    spriteAsset: 'sprites/skin-cyber-knight.png',
+  ),
+  AstronautSkin(
+    id: 'magma_core',
+    name: 'Magma Core',
+    cost: 300,
+    previewColor: Color(0xFFFF6D00),
+    spriteAsset: 'sprites/skin-magma-core.png',
+  ),
+  AstronautSkin(
+    id: 'solar_blaze',
+    name: 'Solar Blaze',
+    cost: 400,
+    previewColor: Color(0xFFFF3D00),
+    spriteAsset: 'sprites/skin-solar-blaze.png',
+  ),
+  AstronautSkin(
+    id: 'celestial_angel',
+    name: 'Celestial Angel',
+    cost: 500,
+    previewColor: Color(0xFFFFD54F),
+    spriteAsset: 'sprites/skin-celestial-angel.png',
   ),
 ];
+
+List<AstronautSkin> get kShopSuits =>
+    kAstronautSkins.where((skin) => skin.displayAsset != null).toList();
 
 const List<TrailStyle> kTrailStyles = [
   TrailStyle(
@@ -86,28 +124,28 @@ const List<TrailStyle> kTrailStyles = [
   TrailStyle(
     id: 'solar',
     name: 'Solar Flare',
-    cost: 5,
+    cost: 25,
     primaryColor: Color(0xFFFF9F1C),
     secondaryColor: Color(0xFFFFE066),
   ),
   TrailStyle(
     id: 'frost',
     name: 'Frost Ice',
-    cost: 15,
+    cost: 75,
     primaryColor: Color(0xFFA5F3FC),
     secondaryColor: Color(0xFFFFFFFF),
   ),
   TrailStyle(
     id: 'plasma',
     name: 'Plasma Pink',
-    cost: 25,
+    cost: 125,
     primaryColor: Color(0xFFFF4DFF),
     secondaryColor: Color(0xFF9B5DE5),
   ),
   TrailStyle(
     id: 'rainbow',
     name: 'Galaxy',
-    cost: 45,
+    cost: 225,
     primaryColor: Color(0xFF47C5FF),
     secondaryColor: Color(0xFFFF59B4),
     isRainbow: true,

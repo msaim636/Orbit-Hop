@@ -376,6 +376,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   static const List<String> _mediaSfxAssets = [
     'sounds/powerup.mp3',
+    'sounds/gem_catch.wav',
+    'sounds/shop_buy.wav',
     'sounds/explosion.mp3',
     'sounds/gameover.mp3',
   ];
@@ -779,13 +781,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   double _planetDrawExtent(double radius) => radius * 2.42 * .71;
 
-  double _topHudClearanceVirtual() {
-    final safeTop = mounted ? MediaQuery.paddingOf(context).top : 0.0;
-    final hudTop = math.max(6.0, safeTop - 6);
-    final hudHeight = math.min(_virtualWidth * _scale * .64, 248.0) / 3;
-    return ((hudTop + hudHeight + 14) / _scale).clamp(68.0, 180.0).toDouble();
-  }
-
   double _bottomHintClearanceVirtual() {
     final safeBottom = mounted ? MediaQuery.paddingOf(context).bottom : 0.0;
     return ((safeBottom + 64.0) / _scale).clamp(64.0, 130.0).toDouble();
@@ -801,16 +796,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     final index = previous == null ? 0 : previous.index + 1;
     final radius = 50 + _random.nextDouble() * 12;
     final sideMargin = radius * 2.42 * .71 + 8;
-    final desiredGap = 480 + _random.nextDouble() * 60;
-    final currentScreenY = previous == null
-        ? 0.0
-        : _cameraFocusY(previous.radius);
-    // Keep the next planet completely below the top SCORE / BEST HUD bar.
-    final maxVisibleGap =
-        currentScreenY - _planetDrawExtent(radius) - _topHudClearanceVirtual();
-    final gap = previous == null
-        ? 0.0
-        : math.max(120.0, math.min(desiredGap, maxVisibleGap));
+    // Maintain a consistent standard gap between planets regardless of phone height.
+    final gap = previous == null ? 0.0 : 375.0 + _random.nextDouble() * 55.0;
     var type = _PlanetType.normal;
     var artIndex = _random.nextInt(6);
     while (previous != null && artIndex == previous.artIndex) {
@@ -986,7 +973,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _runCollectedGems++;
     _gemsNotifier.value = _gems;
     unawaited(_saveGems());
-    _playSfx('sounds/powerup.mp3', volume: 0.72);
+    _playSfx('sounds/gem_catch.wav', volume: 0.78);
     _catchEffects.add(
       _CatchEffect(x: gemPos.dx, y: gemPos.dy, multiplier: 0),
     );
@@ -1145,7 +1132,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       }
       if (_adSecondsLeft <= 1) {
         timer.cancel();
-        _playSfx('sounds/powerup.mp3', volume: 0.85);
+        _playSfx('sounds/shop_buy.wav', volume: 0.85);
         setState(() {
           _watchingAd = false;
           _watchingGemAd = false;
@@ -1423,7 +1410,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         astronaut.y += astronaut.vy * dt / collisionSteps;
         _Planet? collision;
         for (final planet in _planets) {
-          if (identical(planet, astronaut.lastPlanet)) continue;
+          if (planet.index <= astronaut.planet.index ||
+              identical(planet, astronaut.lastPlanet)) {
+            continue;
+          }
           if (planet.powerupMultiplier > 0 && !planet.powerupCollected) {
             final starPos = _powerupPosition(planet);
             final sdx = astronaut.x - starPos.dx;
@@ -2252,7 +2242,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       return;
     }
     if (_gems < skin.cost) return;
-    _playSfx('sounds/powerup.mp3', volume: 0.85);
+    _playSfx('sounds/shop_buy.wav', volume: 0.85);
     setState(() {
       _gems -= skin.cost;
       _gemsNotifier.value = _gems;
@@ -2270,7 +2260,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       return;
     }
     if (_gems < trail.cost) return;
-    _playSfx('sounds/powerup.mp3', volume: 0.85);
+    _playSfx('sounds/shop_buy.wav', volume: 0.85);
     setState(() {
       _gems -= trail.cost;
       _gemsNotifier.value = _gems;
@@ -2282,7 +2272,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   void _buyHeadStart() {
     if (_gems < kHeadStartCost) return;
-    _playSfx('sounds/powerup.mp3', volume: 0.85);
+    _playSfx('sounds/shop_buy.wav', volume: 0.85);
     setState(() {
       _gems -= kHeadStartCost;
       _gemsNotifier.value = _gems;

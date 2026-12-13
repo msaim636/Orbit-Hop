@@ -703,14 +703,14 @@ class _OrbitHopGameState extends State<OrbitHopGame>
             ..clear()
             ..add('classic')
             ..addAll(ownedSkins);
-          _equippedSkinId = _ownedSkins.contains(equippedSkin)
+          _equippedSkinId = _isSkinOwned(equippedSkin)
               ? equippedSkin
               : 'classic';
           _ownedTrails
             ..clear()
             ..add('cyan')
             ..addAll(ownedTrails);
-          _equippedTrailId = _ownedTrails.contains(equippedTrail)
+          _equippedTrailId = _isTrailOwned(equippedTrail)
               ? equippedTrail
               : 'cyan';
           _headStartCharges = math.max(0, headStarts);
@@ -1110,6 +1110,18 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _ticker.start();
     _syncSpecialLoopForCurrentPlanet();
     setState(() {});
+  }
+
+  void _openFreeGemsDialog() {
+    _playSfx('sounds/click.mp3', volume: 0.7);
+    final today = _todayDateKey();
+    setState(() {
+      if (_dailyAdGemsDate != today) {
+        _dailyAdGemsDate = today;
+        _dailyAdGemsClaimed = 0;
+      }
+      _freeGemsOpen = true;
+    });
   }
 
   void _watchAdForGem() {
@@ -1836,6 +1848,17 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   ),
                 ),
               ),
+              if (showPlus)
+                Positioned(
+                  left: pillWidth * 0.66,
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _openFreeGemsDialog,
+                  ),
+                ),
             ],
           ),
         );
@@ -2215,9 +2238,15 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     ),
   );
 
+  bool _isSkinOwned(String id) =>
+      kUnlockAllSuitsForTesting || _ownedSkins.contains(id);
+
+  bool _isTrailOwned(String id) =>
+      kUnlockAllTrailsForTesting || _ownedTrails.contains(id);
+
   void _buyOrEquipSkin(AstronautSkin skin) {
     _playSfx('sounds/click.mp3', volume: 0.8);
-    if (_ownedSkins.contains(skin.id)) {
+    if (_isSkinOwned(skin.id)) {
       setState(() => _equippedSkinId = skin.id);
       unawaited(_saveShopState());
       return;
@@ -2235,7 +2264,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   void _buyOrEquipTrail(TrailStyle trail) {
     _playSfx('sounds/click.mp3', volume: 0.8);
-    if (_ownedTrails.contains(trail.id)) {
+    if (_isTrailOwned(trail.id)) {
       setState(() => _equippedTrailId = trail.id);
       unawaited(_saveShopState());
       return;
@@ -2470,17 +2499,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         top: height * 0.005,
                         width: width * 0.115,
                         height: height * 0.095,
-                        child: _settingsTapSpot('Free gems', () {
-                          _playSfx('sounds/click.mp3', volume: 0.7);
-                          final today = _todayDateKey();
-                          setState(() {
-                            if (_dailyAdGemsDate != today) {
-                              _dailyAdGemsDate = today;
-                              _dailyAdGemsClaimed = 0;
-                            }
-                            _freeGemsOpen = true;
-                          });
-                        }),
+                        child: _settingsTapSpot('Free gems', _openFreeGemsDialog),
                       ),
                       Positioned(
                         left: width * 0.84,
@@ -2594,7 +2613,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     required double cardWidth,
     required double cardHeight,
   }) {
-    final owned = _ownedSkins.contains(skin.id);
+    final owned = _isSkinOwned(skin.id);
     final equipped = _equippedSkinId == skin.id;
     final canAfford = _gems >= skin.cost;
     final asset = skin.displayAsset;
@@ -2775,7 +2794,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   }
 
   Widget _buildTrailRow(TrailStyle trail) {
-    final owned = _ownedTrails.contains(trail.id);
+    final owned = _isTrailOwned(trail.id);
     final equipped = _equippedTrailId == trail.id;
     final canAfford = _gems >= trail.cost;
     return _shopRowShell(
@@ -3955,8 +3974,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         Positioned(
                           left: width * 0.14,
                           right: width * 0.14,
-                          top: height * 0.585,
-                          height: height * 0.085,
+                          top: height * 0.562,
+                          height: height * 0.078,
                           child: Center(
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
@@ -3964,7 +3983,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                                 subtitle ?? 'Reviving in $_adSecondsLeft...',
                                 style: TextStyle(
                                   fontFamily: 'OrbitRoboto',
-                                  fontSize: height * 0.056,
+                                  fontSize: height * 0.054,
                                   fontWeight: FontWeight.w900,
                                   color: Colors.white,
                                   shadows: const [
@@ -3981,11 +4000,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         ),
                         Positioned(
                           left: width * 0.148,
-                          top: height * 0.706,
+                          top: height * 0.6718,
                           width: width * 0.704,
-                          height: height * 0.052,
+                          height: height * 0.0527,
                           child: Padding(
-                            padding: EdgeInsets.all(height * 0.005),
+                            padding: EdgeInsets.all(height * 0.003),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(999),
                               child: TweenAnimationBuilder<double>(

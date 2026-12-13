@@ -197,6 +197,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/ui-restart-clean.png',
     'sprites/ui-pause-clean.png',
     'sprites/gem.png',
+    'sprites/gem-grey.png',
     'sprites/shop-icon.png',
     'sprites/hud-gem-pill.png',
     'sprites/shop-suits.png',
@@ -214,6 +215,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/hud-scoreboard-reference.png': 1440,
     'sprites/hud-hop-reference.png': 690,
     'sprites/gem.png': 256,
+    'sprites/gem-grey.png': 256,
     'sprites/shop-icon.png': 256,
     'sprites/hud-gem-pill.png': 512,
     'sprites/shop-suits.png': 935,
@@ -796,8 +798,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     final index = previous == null ? 0 : previous.index + 1;
     final radius = 50 + _random.nextDouble() * 12;
     final sideMargin = radius * 2.42 * .71 + 8;
-    // Maintain a consistent standard gap between planets regardless of phone height.
-    final gap = previous == null ? 0.0 : 375.0 + _random.nextDouble() * 55.0;
+    // Keep the standard 480..540 gap between planets constant on all phone sizes.
+    final gap = previous == null ? 0.0 : 480.0 + _random.nextDouble() * 60.0;
     var type = _PlanetType.normal;
     var artIndex = _random.nextInt(6);
     while (previous != null && artIndex == previous.artIndex) {
@@ -1520,7 +1522,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
               height: contentHeight,
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  _scale = constraints.maxWidth / _virtualWidth;
+                  _scale = math.min(
+                    constraints.maxWidth / _virtualWidth,
+                    constraints.maxHeight / 900.0,
+                  );
                   _worldHeight = constraints.maxHeight / _scale;
                   return ClipRRect(
                     borderRadius: BorderRadius.circular(isWideScreen ? 30 : 0),
@@ -1553,8 +1558,12 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                             _screen != _Screen.splash)
                           Positioned.fill(
                             child: IgnorePointer(
-                              child: RepaintBoundary(
-                                child: CustomPaint(
+                              child: Center(
+                                child: SizedBox(
+                                  width: _virtualWidth * _scale,
+                                  height: constraints.maxHeight,
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
                                   isComplex: true,
                                   painter: _GameWorldPainter(
                                     planets: () => _planets,
@@ -1596,6 +1605,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                               ),
                             ),
                           ),
+                          ),
+                        ),
                         if (_screen == _Screen.playing)
                           Positioned.fill(
                             child: Listener(
@@ -3824,38 +3835,57 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     required double trackWidth,
     required double trackHeight,
   }) {
-    final gemSize = trackHeight * 0.62;
-    final barH = trackHeight * 0.13;
+    final gemSize = trackHeight * 0.78;
+    final barH = trackHeight * 0.19;
     final filledRatio = claimed <= 1
         ? 0.0
         : ((claimed - 1) / 3.0).clamp(0.0, 1.0);
     final innerSpan = trackWidth - gemSize;
 
     return Stack(
+      clipBehavior: Clip.none,
       alignment: Alignment.center,
       children: [
         Positioned(
           left: gemSize * 0.5,
           right: gemSize * 0.5,
-          top: gemSize * 0.48 - barH * 0.5,
+          top: gemSize * 0.45 - barH * 0.5,
           height: barH,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: Stack(
               children: [
-                const ColoredBox(
-                  color: Color(0xFF4365A8),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF6487CC), Color(0xFF3A599C)],
+                    ),
+                  ),
                   child: SizedBox.expand(),
                 ),
                 if (filledRatio > 0)
                   FractionallySizedBox(
                     widthFactor: filledRatio,
                     heightFactor: 1,
-                    child: const DecoratedBox(
+                    child: DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFF39E635), Color(0xFF23C92B)],
+                        gradient: const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0xFF8CFF2E),
+                            Color(0xFF39E624),
+                            Color(0xFF18B817),
+                          ],
                         ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x9938F028),
+                            blurRadius: 6,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -3873,51 +3903,54 @@ class _OrbitHopGameState extends State<OrbitHopGame>
               clipBehavior: Clip.none,
               alignment: Alignment.topCenter,
               children: [
-                SizedBox(
+                Container(
                   width: gemSize,
                   height: gemSize,
-                  child: i < claimed
-                      ? Image.asset(
-                          'sprites/gem.png',
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.high,
+                  decoration: i < claimed
+                      ? const BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Color(0x881EC8FF),
+                              blurRadius: 12,
+                              spreadRadius: 1,
+                            ),
+                          ],
                         )
-                      : ColorFiltered(
-                          colorFilter: const ColorFilter.matrix(<double>[
-                            0.25, 0.55, 0.20, 0, 15,
-                            0.25, 0.55, 0.20, 0, 15,
-                            0.25, 0.55, 0.20, 0, 22,
-                            0, 0, 0, 0.85, 0,
-                          ]),
-                          child: Image.asset(
-                            'sprites/gem.png',
-                            fit: BoxFit.contain,
-                            filterQuality: FilterQuality.high,
-                          ),
-                        ),
+                      : null,
+                  child: Image.asset(
+                    i < claimed ? 'sprites/gem.png' : 'sprites/gem-grey.png',
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                    cacheWidth: 256,
+                  ),
                 ),
                 if (i < claimed)
                   Positioned(
-                    bottom: trackHeight * 0.04,
+                    bottom: 0,
                     child: Container(
-                      width: trackHeight * 0.34,
-                      height: trackHeight * 0.34,
+                      width: trackHeight * 0.38,
+                      height: trackHeight * 0.38,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: const Color(0xFF20C92B),
-                        border: Border.all(color: Colors.white, width: 2.0),
+                        gradient: const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xFF42F048), Color(0xFF10A81C)],
+                        ),
+                        border: Border.all(color: Colors.white, width: 2.3),
                         boxShadow: const [
                           BoxShadow(
-                            color: Color(0x66000000),
-                            blurRadius: 3,
-                            offset: Offset(0, 1),
+                            color: Color(0x88000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 1.5),
                           ),
                         ],
                       ),
                       child: Icon(
                         Icons.check_rounded,
                         color: Colors.white,
-                        size: trackHeight * 0.22,
+                        size: trackHeight * 0.25,
                       ),
                     ),
                   ),

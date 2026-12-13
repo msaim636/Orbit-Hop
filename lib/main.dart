@@ -208,6 +208,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-btn-price.png',
     'sprites/free-gems-dialog.png',
     'sprites/rewarded-ad-dialog.png',
+    'sprites/btn-revive-gems.png',
+    'sprites/btn-gems-earned.png',
+    'sprites/btn-auto-hop.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
@@ -226,6 +229,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/shop-btn-price.png': 420,
     'sprites/free-gems-dialog.png': 768,
     'sprites/rewarded-ad-dialog.png': 905,
+    'sprites/btn-revive-gems.png': 440,
+    'sprites/btn-gems-earned.png': 420,
+    'sprites/btn-auto-hop.png': 360,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -1656,39 +1662,52 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   valueListenable: _autoHopsNotifier,
                   builder: (context, remaining, child) {
                     if (remaining <= 0) return const SizedBox.shrink();
-                    return Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: math.max(12.0, constraints.maxWidth * .035),
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF1E9BFF), Color(0xFF0A66D6)],
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: const Color(0xFFFFB422),
-                          width: 2,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x88000000),
-                            blurRadius: 8,
-                            offset: Offset(0, 3),
+                    final pillW = math
+                        .min(constraints.maxWidth * 0.44, 176.0)
+                        .toDouble();
+                    final pillH = pillW * (198 / 684);
+                    return SizedBox(
+                      width: pillW,
+                      height: pillH,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.asset(
+                            'sprites/btn-auto-hop.png',
+                            fit: BoxFit.fill,
+                            filterQuality: FilterQuality.high,
+                            cacheWidth: _interfaceCacheWidths[
+                                'sprites/btn-auto-hop.png'],
+                          ),
+                          Positioned(
+                            left: pillW * 0.14,
+                            right: pillW * 0.14,
+                            top: pillH * 0.22,
+                            bottom: pillH * 0.22,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'AUTO HOP x$remaining',
+                                  style: TextStyle(
+                                    fontFamily: 'OrbitRoboto',
+                                    fontSize: pillH * 0.44,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.6,
+                                    color: Colors.white,
+                                    shadows: const [
+                                      Shadow(
+                                        color: Color(0xAA032266),
+                                        offset: Offset(0, 1.5),
+                                        blurRadius: 2,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ],
-                      ),
-                      child: Text(
-                        'AUTO HOP ×$remaining',
-                        style: TextStyle(
-                          fontFamily: 'OrbitRoboto',
-                          fontSize: (constraints.maxWidth * .034)
-                              .clamp(11.0, 14.0)
-                              .toDouble(),
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.8,
-                          color: Colors.white,
-                        ),
                       ),
                     );
                   },
@@ -1813,48 +1832,46 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                 cacheWidth: 512,
               ),
               Positioned(
-                left: pillWidth * 0.355,
-                top: pillHeight * 0.25,
-                width: pillWidth * 0.36,
-                height: pillHeight * 0.49,
-                child: FittedBox(
-                  fit: BoxFit.contain,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Text(
-                        '$gems',
-                        style: TextStyle(
-                          fontFamily: 'OrbitRoboto',
-                          fontSize: pillHeight * 0.48,
-                          fontWeight: FontWeight.w900,
-                          height: 1,
-                          foreground: Paint()
-                            ..style = PaintingStyle.stroke
-                            ..strokeWidth = pillHeight * 0.13
-                            ..color = const Color(0xFF072578),
+                left: pillWidth * 0.305,
+                top: pillHeight * 0.23,
+                width: pillWidth * 0.425,
+                height: pillHeight * 0.53,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Text(
+                          '$gems',
+                          style: TextStyle(
+                            fontFamily: 'OrbitRoboto',
+                            fontSize: pillHeight * 0.46,
+                            fontWeight: FontWeight.w900,
+                            height: 1,
+                            foreground: Paint()
+                              ..style = PaintingStyle.stroke
+                              ..strokeWidth = pillHeight * 0.12
+                              ..color = const Color(0xFF072578),
+                          ),
                         ),
-                      ),
-                      Text(
-                        '$gems',
-                        style: TextStyle(
-                          fontFamily: 'OrbitRoboto',
-                          fontSize: pillHeight * 0.48,
-                          fontWeight: FontWeight.w900,
-                          height: 1,
-                          color: Colors.white,
+                        Text(
+                          '$gems',
+                          style: TextStyle(
+                            fontFamily: 'OrbitRoboto',
+                            fontSize: pillHeight * 0.46,
+                            fontWeight: FontWeight.w900,
+                            height: 1,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
               if (showPlus)
-                Positioned(
-                  left: pillWidth * 0.66,
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
+                Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _openFreeGemsDialog,
@@ -2068,7 +2085,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                                     38.0,
                                     badgeWidth * 0.24,
                                   ),
-                                  onTap: () => setState(() => _shopOpen = true),
+                                  onTap: _openFreeGemsDialog,
                                 ),
                                 const SizedBox(width: 8),
                                 _homeSettingsButton(badgeWidth: badgeWidth),
@@ -2328,22 +2345,24 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         cacheWidth: _interfaceCacheWidths[shopAsset],
                       ),
                       Positioned(
-                        left: width * 0.445,
-                        top: height * 0.022,
-                        width: width * 0.11,
-                        height: height * 0.062,
+                        left: width * 0.415,
+                        top: height * 0.020,
+                        width: width * 0.155,
+                        height: height * 0.064,
                         child: ValueListenableBuilder<int>(
                           valueListenable: _gemsNotifier,
-                          builder: (context, gems, _) => FittedBox(
-                            fit: BoxFit.contain,
-                            child: Text(
-                              '$gems',
-                              style: TextStyle(
-                                fontFamily: 'OrbitRoboto',
-                                fontSize: height * 0.045,
-                                fontWeight: FontWeight.w900,
-                                height: 1,
-                                color: Colors.white,
+                          builder: (context, gems, _) => Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '$gems',
+                                style: TextStyle(
+                                  fontFamily: 'OrbitRoboto',
+                                  fontSize: height * 0.043,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
                           ),
@@ -2496,9 +2515,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         }),
                       ),
                       Positioned(
-                        left: width * 0.555,
+                        left: width * 0.33,
                         top: height * 0.005,
-                        width: width * 0.115,
+                        width: width * 0.34,
                         height: height * 0.095,
                         child: _settingsTapSpot('Free gems', _openFreeGemsDialog),
                       ),
@@ -3560,44 +3579,48 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       if (totalRunGems > 0)
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
+                        SizedBox(
+                          width: 152,
+                          height: 41,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.asset(
+                                'sprites/btn-gems-earned.png',
+                                fit: BoxFit.fill,
+                                filterQuality: FilterQuality.high,
+                                cacheWidth: _interfaceCacheWidths[
+                                    'sprites/btn-gems-earned.png'],
                               ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xCC0D1C4D),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: const Color(0xFF28A7FF),
-                                  width: 1.8,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Image.asset(
-                                    'sprites/gem.png',
-                                    width: 18,
-                                    height: 18,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '+$totalRunGems EARNED',
-                                    style: const TextStyle(
-                                      fontFamily: 'OrbitRoboto',
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w900,
-                                      color: Color(0xFF7CE8FF),
+                              Positioned(
+                                left: 48,
+                                right: 14,
+                                top: 8,
+                                bottom: 8,
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '+$totalRunGems EARNED',
+                                      style: const TextStyle(
+                                        fontFamily: 'OrbitRoboto',
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.4,
+                                        color: Color(0xFFBDF7FF),
+                                        shadows: [
+                                          Shadow(
+                                            color: Color(0xCC021440),
+                                            offset: Offset(0, 1.5),
+                                            blurRadius: 2,
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
-                            ),
+                            ],
                           ),
                         )
                       else
@@ -3605,7 +3628,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                       const SizedBox(width: 8),
                       _gemHudPill(
                         height: 34,
-                        onTap: () => setState(() => _shopOpen = true),
+                        onTap: _openFreeGemsDialog,
                       ),
                     ],
                   ),
@@ -3621,59 +3644,14 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                     onTap: _gems >= kGemReviveCost ? _reviveWithGems : null,
                     child: Opacity(
                       opacity: _gems >= kGemReviveCost ? 1.0 : 0.45,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFF1E9BFF), Color(0xFF0A66D6)],
-                          ),
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(
-                            color: const Color(0xFFFFB422),
-                            width: 2.2,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x88000000),
-                              blurRadius: 10,
-                              offset: Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text(
-                              'REVIVE WITH ',
-                              style: TextStyle(
-                                fontFamily: 'OrbitRoboto',
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.5,
-                                color: Colors.white,
-                              ),
-                            ),
-                            Text(
-                              '$kGemReviveCost ',
-                              style: const TextStyle(
-                                fontFamily: 'OrbitRoboto',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFFFFD60A),
-                              ),
-                            ),
-                            Image.asset(
-                              'sprites/gem.png',
-                              width: 18,
-                              height: 18,
-                            ),
-                          ],
-                        ),
+                      child: Image.asset(
+                        'sprites/btn-revive-gems.png',
+                        width: 210,
+                        height: 50,
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.high,
+                        cacheWidth: _interfaceCacheWidths[
+                            'sprites/btn-revive-gems.png'],
                       ),
                     ),
                   ),
@@ -3835,8 +3813,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     required double trackWidth,
     required double trackHeight,
   }) {
-    final gemSize = trackHeight * 0.78;
-    final barH = trackHeight * 0.19;
+    final gemSize = trackHeight * 0.62;
+    final barH = trackHeight * 0.13;
     final filledRatio = claimed <= 1
         ? 0.0
         : ((claimed - 1) / 3.0).clamp(0.0, 1.0);
@@ -3849,47 +3827,47 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         Positioned(
           left: gemSize * 0.5,
           right: gemSize * 0.5,
-          top: gemSize * 0.45 - barH * 0.5,
+          top: gemSize * 0.50 - barH * 0.5,
           height: barH,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: Stack(
-              children: [
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xFF6487CC), Color(0xFF3A599C)],
-                    ),
-                  ),
-                  child: SizedBox.expand(),
-                ),
-                if (filledRatio > 0)
-                  FractionallySizedBox(
-                    widthFactor: filledRatio,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Color(0xFF8CFF2E),
-                            Color(0xFF39E624),
-                            Color(0xFF18B817),
-                          ],
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x9938F028),
-                            blurRadius: 6,
-                          ),
-                        ],
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: const Color(0xFF08225C), width: 1.0),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: Stack(
+                children: [
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF5D80C4), Color(0xFF395694)],
                       ),
                     ),
+                    child: SizedBox.expand(),
                   ),
-              ],
+                  if (filledRatio > 0)
+                    FractionallySizedBox(
+                      widthFactor: filledRatio,
+                      heightFactor: 1,
+                      child: const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color(0xFF8CFF2E),
+                              Color(0xFF38E422),
+                              Color(0xFF17B516),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -3911,9 +3889,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: Color(0x881EC8FF),
-                              blurRadius: 12,
-                              spreadRadius: 1,
+                              color: Color(0x771EC8FF),
+                              blurRadius: 10,
                             ),
                           ],
                         )
@@ -3927,10 +3904,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                 ),
                 if (i < claimed)
                   Positioned(
-                    bottom: 0,
+                    bottom: trackHeight * 0.08,
                     child: Container(
-                      width: trackHeight * 0.38,
-                      height: trackHeight * 0.38,
+                      width: trackHeight * 0.34,
+                      height: trackHeight * 0.34,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: const LinearGradient(
@@ -3938,11 +3915,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                           end: Alignment.bottomCenter,
                           colors: [Color(0xFF42F048), Color(0xFF10A81C)],
                         ),
-                        border: Border.all(color: Colors.white, width: 2.3),
+                        border: Border.all(color: Colors.white, width: 2.0),
                         boxShadow: const [
                           BoxShadow(
                             color: Color(0x88000000),
-                            blurRadius: 4,
+                            blurRadius: 3,
                             offset: Offset(0, 1.5),
                           ),
                         ],
@@ -3950,7 +3927,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                       child: Icon(
                         Icons.check_rounded,
                         color: Colors.white,
-                        size: trackHeight * 0.25,
+                        size: trackHeight * 0.22,
                       ),
                     ),
                   ),

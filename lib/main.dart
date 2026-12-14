@@ -59,6 +59,8 @@ class _Planet {
     this.type = _PlanetType.normal,
     this.mysteryMode = 0,
     this.mysteryPhase = 0,
+    this.forkGroupId = 0,
+    this.isForkTrap = false,
   }) : baseX = x,
        baseY = y;
 
@@ -73,6 +75,9 @@ class _Planet {
   final _PlanetType type;
   final int mysteryMode;
   final double mysteryPhase;
+  final int forkGroupId;
+  final bool isForkTrap;
+  bool forkHintRevealed = false;
   double rotation = 0;
   double angularVelocity = 0;
   double bombTimer = 3.0;
@@ -211,6 +216,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/btn-revive-gems.png',
     'sprites/btn-gems-earned.png',
     'sprites/btn-auto-hop.png',
+    'sprites/badge-safe.png',
+    'sprites/badge-trap.png',
+    'sprites/btn-hint-ad.png',
+    'sprites/banner-choose-planet.png',
   ];
   static const Map<String, int> _interfaceCacheWidths = {
     'sprites/settings-gear-smooth.png': 156,
@@ -232,6 +241,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sprites/btn-revive-gems.png': 440,
     'sprites/btn-gems-earned.png': 420,
     'sprites/btn-auto-hop.png': 360,
+    'sprites/badge-safe.png': 220,
+    'sprites/badge-trap.png': 220,
+    'sprites/btn-hint-ad.png': 420,
+    'sprites/banner-choose-planet.png': 520,
   };
 
   double _astronautSize(double planetRadius) =>
@@ -294,6 +307,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   bool _shopOpen = false;
   bool _freeGemsOpen = false;
   bool _watchingGemAd = false;
+  bool _watchingHintAd = false;
+  int _nextForkPlanetIndex = 5;
+  int _forkGroupCounter = 0;
   int _dailyAdGemsClaimed = 0;
   String _dailyAdGemsDate = '';
   int _shopTab = 0;
@@ -648,6 +664,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       ...skinAssets,
       ..._powerupAssets.values,
       'sprites/gem.png',
+      'sprites/badge-safe.png',
+      'sprites/badge-trap.png',
     ]) {
       if (_decodedSprites.containsKey(asset)) continue;
       try {
@@ -656,11 +674,14 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         final isSkin = skinAssets.contains(asset);
         final isPowerup = _powerupAssets.values.contains(asset);
         final isGem = asset == 'sprites/gem.png';
+        final isBadge =
+            asset == 'sprites/badge-safe.png' ||
+            asset == 'sprites/badge-trap.png';
         final codec = await ui.instantiateImageCodec(
           data.buffer.asUint8List(),
           targetWidth: (isPose || isSkin)
               ? 320
-              : (isGem ? 256 : (isPowerup ? 160 : 384)),
+              : (isGem ? 256 : (isBadge ? 180 : (isPowerup ? 160 : 384))),
           targetHeight: isPose ? 440 : null,
         );
         final frame = await codec.getNextFrame();
@@ -890,6 +911,54 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     );
   }
 
+  void _appendNextStep(_Planet previous) {
+    final nextIndex = previous.index + 1;
+    if (nextIndex >= _nextForkPlanetIndex) {
+      _nextForkPlanetIndex = nextIndex + 5 + _random.nextInt(3);
+      final groupId = ++_forkGroupCounter;
+      final gap = 480.0 + _random.nextDouble() * 50.0;
+      final rLeft = 48.0 + _random.nextDouble() * 8.0;
+      final rRight = 48.0 + _random.nextDouble() * 8.0;
+      final trapOnLeft = _random.nextBool();
+      var artLeft = _random.nextInt(6);
+      while (artLeft == previous.artIndex) {
+        artLeft = _random.nextInt(6);
+      }
+      var artRight = _random.nextInt(6);
+      while (artRight == artLeft || artRight == previous.artIndex) {
+        artRight = _random.nextInt(6);
+      }
+      final leftX = 104.0 + _random.nextDouble() * 24.0;
+      final rightX = _virtualWidth - 104.0 - _random.nextDouble() * 24.0;
+      final y = previous.y - gap;
+      final dir = -previous.direction;
+      _planets.addAll([
+        _Planet(
+          index: nextIndex,
+          x: leftX,
+          y: y,
+          radius: rLeft,
+          direction: dir,
+          artIndex: artLeft,
+          forkGroupId: groupId,
+          isForkTrap: trapOnLeft,
+        ),
+        _Planet(
+          index: nextIndex,
+          x: rightX,
+          y: y,
+          radius: rRight,
+          direction: -dir,
+          artIndex: artRight,
+          forkGroupId: groupId,
+          isForkTrap: !trapOnLeft,
+        ),
+      ]);
+      return;
+    }
+    _planets.add(_makePlanet(previous));
+  }
+
   void _startGame() {
     _score = 0;
     _scoreNotifier.value = 0;
@@ -917,8 +986,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _nextPowerupPlanetIndex = 10 + _random.nextInt(5);
     _nextSpecialPlanetIndex = 7 + _random.nextInt(3);
     _nextGemPlanetIndex = 5 + _random.nextInt(3);
+    _nextForkPlanetIndex = 5;
+    _forkGroupCounter = 0;
+    _watchingHintAd = false;
     _planets = [_makePlanet(null)];
-    _planets.add(_makePlanet(_planets.last));
+    _appendNextStep(_planets.first);
     _astronaut = _Astronaut(_planets.first);
     _astronaut!.planet.angularVelocity = _rotationSpeed;
     _cameraY = _astronaut!.planet.y - _cameraFocusY(_astronaut!.planet.radius);
@@ -945,6 +1017,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   void _launchAstronaut({bool isAuto = false}) {
     final astronaut = _astronaut;
     if (astronaut == null) return;
+    if (_watchingAd && _watchingHintAd) return;
     final planet = astronaut.planet;
     final start = _astronautPositionOnPlanet(planet, astronaut.angle);
     astronaut.x = start.dx;
@@ -990,6 +1063,17 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   void _landOn(_Planet planet) {
     final astronaut = _astronaut!;
     final oldPlanet = astronaut.planet;
+    if (astronaut.planet.isForkTrap) {
+      final safeSibling = _planets.where(
+        (p) =>
+            p.forkGroupId == astronaut.planet.forkGroupId && !p.isForkTrap,
+      );
+      if (safeSibling.isNotEmpty) {
+        astronaut.planet = safeSibling.first;
+      } else if (astronaut.lastPlanet != null) {
+        astronaut.planet = astronaut.lastPlanet!;
+      }
+    }
     astronaut.mode = _AstronautState.stand;
     astronaut.planet = planet;
     astronaut.angle = math.atan2(
@@ -1028,6 +1112,14 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         _collectGem(planet, gemPos);
       }
     }
+    if (planet.isForkTrap) {
+      _stopSpecialLoop();
+      _playSfx('sounds/explosion.mp3', volume: 0.9);
+      _bombExplodingPlanet = planet;
+      _bombExplodeAge = 0;
+      _gameOver();
+      return;
+    }
     switch (planet.type) {
       case _PlanetType.freeze:
         _startSpecialLoop('sounds/freeze.mp3');
@@ -1045,15 +1137,21 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (_autoHopsRemaining > 0) {
       _autoHopTimer = 0.05;
     }
-    _score = planet.index;
+    final forkBonus = (planet.forkGroupId > 0 && !planet.isForkTrap) ? 1 : 0;
+    _score = planet.index + forkBonus;
     _scoreNotifier.value = _score;
+    if (forkBonus > 0) {
+      _catchEffects.add(
+        _CatchEffect(x: planet.x, y: planet.y, multiplier: 2),
+      );
+    }
     if (_score > _best) {
       _best = _score;
       _newRecord = true;
       unawaited(_saveBest(_best));
     }
     if (!_planets.any((candidate) => candidate.index > planet.index)) {
-      _planets.add(_makePlanet(planet));
+      _appendNextStep(planet);
     }
     astronaut.lastPlanet = oldPlanet;
   }
@@ -1156,6 +1254,47 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     });
   }
 
+  void _watchAdForForkHint() {
+    final astronaut = _astronaut;
+    if (_watchingAd || _screen != _Screen.playing || astronaut == null) return;
+    final hasFork = _planets.any(
+      (p) =>
+          p.index > astronaut.planet.index &&
+          p.forkGroupId > 0 &&
+          !p.forkHintRevealed,
+    );
+    if (!hasFork) return;
+    _playSfx('sounds/click.mp3', volume: 0.7);
+    _adTimer?.cancel();
+    setState(() {
+      _watchingAd = true;
+      _watchingHintAd = true;
+      _adSecondsLeft = 2;
+    });
+    _adTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_adSecondsLeft <= 1) {
+        timer.cancel();
+        _playSfx('sounds/shop_buy.wav', volume: 0.85);
+        setState(() {
+          _watchingAd = false;
+          _watchingHintAd = false;
+          for (final p in _planets) {
+            if (p.index > astronaut.planet.index && p.forkGroupId > 0) {
+              p.forkHintRevealed = true;
+            }
+          }
+          _lastTick = null;
+        });
+      } else {
+        setState(() => _adSecondsLeft--);
+      }
+    });
+  }
+
   void _watchAdToRevive() {
     if (_watchingAd || _screen != _Screen.over) return;
     _adTimer?.cancel();
@@ -1194,6 +1333,17 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       _watchingAd = false;
       _startGame();
       return;
+    }
+    if (astronaut.planet.isForkTrap) {
+      final safeSibling = _planets.where(
+        (p) =>
+            p.forkGroupId == astronaut.planet.forkGroupId && !p.isForkTrap,
+      );
+      if (safeSibling.isNotEmpty) {
+        astronaut.planet = safeSibling.first;
+      } else if (astronaut.lastPlanet != null) {
+        astronaut.planet = astronaut.lastPlanet!;
+      }
     }
     astronaut.mode = _AstronautState.stand;
     _Planet? next;
@@ -1295,6 +1445,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
     final astronaut = _astronaut;
     if (astronaut == null) return;
+    if (_watchingAd && _watchingHintAd) return;
     for (final planet in _planets) {
       final isOccupied =
           astronaut.mode == _AstronautState.stand &&
@@ -1493,7 +1644,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (astronaut == null) return math.pi;
     _Planet? next;
     for (final planet in _planets) {
-      if (planet.index > astronaut.planet.index) {
+      if (planet.index > astronaut.planet.index && !planet.isForkTrap) {
         next = planet;
         break;
       }
@@ -1623,6 +1774,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                         if (_screen == _Screen.playing) _tapHint(),
                         if (_screen == _Screen.playing) _gameHud(),
                         if (_screen == _Screen.playing) _autoHopBadge(),
+                        if (_screen == _Screen.playing) _forkHudOverlay(),
                         if (_screen == _Screen.home ||
                             _screen == _Screen.splash)
                           _homeScreen(),
@@ -1637,6 +1789,85 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                 },
               ),
             ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _forkHudOverlay() {
+    final astronaut = _astronaut;
+    if (astronaut == null) return const SizedBox.shrink();
+    final forkPlanets = _planets
+        .where((p) => p.index > astronaut.planet.index && p.forkGroupId > 0)
+        .toList();
+    if (forkPlanets.isEmpty) return const SizedBox.shrink();
+    final hintRevealed = forkPlanets.every((p) => p.forkHintRevealed);
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final hudTop = math.max(6.0, safeTop - 6);
+
+    return Positioned.fill(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final hudWidth = math
+              .min(constraints.maxWidth * .64, 248.0)
+              .toDouble();
+          final hudHeight = hudWidth / 3;
+          final bannerW = math
+              .min(constraints.maxWidth * 0.62, 240.0)
+              .toDouble();
+          final bannerH = bannerW * (262 / 999);
+          final btnW = math
+              .min(constraints.maxWidth * 0.48, 192.0)
+              .toDouble();
+          final btnH = btnW * (236 / 735);
+          return Stack(
+            children: [
+              Positioned(
+                top: hudTop + hudHeight + 8,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Image.asset(
+                      'sprites/banner-choose-planet.png',
+                      width: bannerW,
+                      height: bannerH,
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.high,
+                      cacheWidth: _interfaceCacheWidths[
+                          'sprites/banner-choose-planet.png'],
+                    ),
+                  ),
+                ),
+              ),
+              if (!hintRevealed && _autoHopsRemaining <= 0)
+                Positioned(
+                  bottom: math.max(18.0, safeBottom + 12),
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _watchAdForForkHint,
+                      child: Image.asset(
+                        'sprites/btn-hint-ad.png',
+                        width: btnW,
+                        height: btnH,
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.high,
+                        cacheWidth:
+                            _interfaceCacheWidths['sprites/btn-hint-ad.png'],
+                      ),
+                    ),
+                  ),
+                ),
+              if (_watchingAd && _watchingHintAd)
+                _reviveAdOverlay(
+                  subtitle: 'Revealing Safe Planet in $_adSecondsLeft...',
+                ),
+            ],
           );
         },
       ),
@@ -4412,6 +4643,40 @@ class _GameWorldPainter extends CustomPainter {
       canvas.rotate(planet.rotation);
       canvas.drawImageRect(img, src, dst, _spritePaint);
       canvas.restore();
+
+      if (planet.forkGroupId > 0 && planet.forkHintRevealed) {
+        final ringColor = planet.isForkTrap
+            ? const Color(0xFFFF3B30)
+            : const Color(0xFF22E55A);
+        canvas.drawCircle(
+          Offset(screenX, screenY),
+          planet.radius * planet.visualScale * scale * 1.12,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.5 * scale
+            ..color = ringColor.withValues(alpha: 0.9),
+        );
+        final badgeKey = planet.isForkTrap
+            ? 'sprites/badge-trap.png'
+            : 'sprites/badge-safe.png';
+        final badgeImg = decodedSprites[badgeKey];
+        if (badgeImg != null) {
+          final bW = 56.0 * scale;
+          final bH = bW * (badgeImg.height / badgeImg.width);
+          final bSrc = Rect.fromLTWH(
+            0,
+            0,
+            badgeImg.width.toDouble(),
+            badgeImg.height.toDouble(),
+          );
+          final bDst = Rect.fromCenter(
+            center: Offset(screenX, screenY - planet.radius * 0.25 * scale),
+            width: bW,
+            height: bH,
+          );
+          canvas.drawImageRect(badgeImg, bSrc, bDst, _spritePaint);
+        }
+      }
 
       if (isOccupiedBomb) {
         final secondsLeft = planet.bombTimer.ceil().clamp(1, 3);

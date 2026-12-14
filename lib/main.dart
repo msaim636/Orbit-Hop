@@ -323,6 +323,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   final ValueNotifier<int> _autoHopsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> _gemsNotifier = ValueNotifier<int>(0);
   final ValueNotifier<bool> _showTapHintNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<int> _forkUiNotifier = ValueNotifier<int>(0);
   double _autoHopTimer = 0;
   bool _autoHopFlight = false;
   double _trailEmitAccum = 0;
@@ -376,6 +377,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _autoHopsNotifier.dispose();
     _gemsNotifier.dispose();
     _showTapHintNotifier.dispose();
+    _forkUiNotifier.dispose();
     _assetsReadyNotifier.dispose();
     _suitsScrollController.dispose();
     unawaited(_bgmPlayer.dispose());
@@ -917,8 +919,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       _nextForkPlanetIndex = nextIndex + 5 + _random.nextInt(3);
       final groupId = ++_forkGroupCounter;
       final gap = 480.0 + _random.nextDouble() * 50.0;
-      final rLeft = 48.0 + _random.nextDouble() * 8.0;
-      final rRight = 48.0 + _random.nextDouble() * 8.0;
+      final rLeft = 40.0 + _random.nextDouble() * 5.0;
+      final rRight = 40.0 + _random.nextDouble() * 5.0;
       final trapOnLeft = _random.nextBool();
       var artLeft = _random.nextInt(6);
       while (artLeft == previous.artIndex) {
@@ -928,8 +930,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       while (artRight == artLeft || artRight == previous.artIndex) {
         artRight = _random.nextInt(6);
       }
-      final leftX = 104.0 + _random.nextDouble() * 24.0;
-      final rightX = _virtualWidth - 104.0 - _random.nextDouble() * 24.0;
+      final leftX = 76.0 + _random.nextDouble() * 10.0;
+      final rightX = _virtualWidth - 76.0 - _random.nextDouble() * 10.0;
       final y = previous.y - gap;
       final dir = -previous.direction;
       _planets.addAll([
@@ -954,6 +956,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           isForkTrap: !trapOnLeft,
         ),
       ]);
+      _forkUiNotifier.value++;
       return;
     }
     _planets.add(_makePlanet(previous));
@@ -982,6 +985,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _trailDots.clear();
     _bombExplodingPlanet = null;
     _bombExplodeAge = 0;
+    _forkUiNotifier.value++;
     _stopSpecialLoop();
     _nextPowerupPlanetIndex = 10 + _random.nextInt(5);
     _nextSpecialPlanetIndex = 7 + _random.nextInt(3);
@@ -989,6 +993,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _nextForkPlanetIndex = 5;
     _forkGroupCounter = 0;
     _watchingHintAd = false;
+    _forkUiNotifier.value++;
     _planets = [_makePlanet(null)];
     _appendNextStep(_planets.first);
     _astronaut = _Astronaut(_planets.first);
@@ -1154,6 +1159,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       _appendNextStep(planet);
     }
     astronaut.lastPlanet = oldPlanet;
+    _forkUiNotifier.value++;
   }
 
   void _gameOver() {
@@ -1388,6 +1394,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _trailDots.clear();
     _bombExplodingPlanet = null;
     _bombExplodeAge = 0;
+    _forkUiNotifier.value++;
     unawaited(_sfxPlayers['sounds/explosion.mp3']?.stop() ?? Future.value());
     unawaited(_sfxPlayers['sounds/gameover.mp3']?.stop() ?? Future.value());
     _screen = _Screen.playing;
@@ -1796,78 +1803,84 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   }
 
   Widget _forkHudOverlay() {
-    final astronaut = _astronaut;
-    if (astronaut == null) return const SizedBox.shrink();
-    final forkPlanets = _planets
-        .where((p) => p.index > astronaut.planet.index && p.forkGroupId > 0)
-        .toList();
-    if (forkPlanets.isEmpty) return const SizedBox.shrink();
-    final hintRevealed = forkPlanets.every((p) => p.forkHintRevealed);
     final safeTop = MediaQuery.paddingOf(context).top;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final hudTop = math.max(6.0, safeTop - 6);
 
     return Positioned.fill(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final hudWidth = math
-              .min(constraints.maxWidth * .64, 248.0)
-              .toDouble();
-          final hudHeight = hudWidth / 3;
-          final bannerW = math
-              .min(constraints.maxWidth * 0.62, 240.0)
-              .toDouble();
-          final bannerH = bannerW * (262 / 999);
-          final btnW = math
-              .min(constraints.maxWidth * 0.48, 192.0)
-              .toDouble();
-          final btnH = btnW * (236 / 735);
-          return Stack(
-            children: [
-              Positioned(
-                top: hudTop + hudHeight + 8,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Image.asset(
-                      'sprites/banner-choose-planet.png',
-                      width: bannerW,
-                      height: bannerH,
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.high,
-                      cacheWidth: _interfaceCacheWidths[
-                          'sprites/banner-choose-planet.png'],
-                    ),
-                  ),
-                ),
-              ),
-              if (!hintRevealed && _autoHopsRemaining <= 0)
-                Positioned(
-                  bottom: math.max(18.0, safeBottom + 12),
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _watchAdForForkHint,
-                      child: Image.asset(
-                        'sprites/btn-hint-ad.png',
-                        width: btnW,
-                        height: btnH,
-                        fit: BoxFit.fill,
-                        filterQuality: FilterQuality.high,
-                        cacheWidth:
-                            _interfaceCacheWidths['sprites/btn-hint-ad.png'],
+      child: ValueListenableBuilder<int>(
+        valueListenable: _forkUiNotifier,
+        builder: (context, _, _) {
+          final astronaut = _astronaut;
+          if (astronaut == null) return const SizedBox.shrink();
+          final forkPlanets = _planets
+              .where((p) => p.index > astronaut.planet.index && p.forkGroupId > 0)
+              .toList();
+          if (forkPlanets.isEmpty) return const SizedBox.shrink();
+          final hintRevealed = forkPlanets.every((p) => p.forkHintRevealed);
+
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final hudWidth = math
+                  .min(constraints.maxWidth * .64, 248.0)
+                  .toDouble();
+              final hudHeight = hudWidth / 3;
+              final bannerW = math
+                  .min(constraints.maxWidth * 0.62, 240.0)
+                  .toDouble();
+              final bannerH = bannerW * (262 / 999);
+              final btnW = math
+                  .min(constraints.maxWidth * 0.48, 192.0)
+                  .toDouble();
+              final btnH = btnW * (236 / 735);
+              return Stack(
+                children: [
+                  Positioned(
+                    top: hudTop + hudHeight + 8,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Image.asset(
+                          'sprites/banner-choose-planet.png',
+                          width: bannerW,
+                          height: bannerH,
+                          fit: BoxFit.fill,
+                          filterQuality: FilterQuality.high,
+                          cacheWidth: _interfaceCacheWidths[
+                              'sprites/banner-choose-planet.png'],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (_watchingAd && _watchingHintAd)
-                _reviveAdOverlay(
-                  subtitle: 'Revealing Safe Planet in $_adSecondsLeft...',
-                ),
-            ],
+                  if (!hintRevealed && _autoHopsRemaining <= 0)
+                    Positioned(
+                      bottom: math.max(18.0, safeBottom + 12),
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _watchAdForForkHint,
+                          child: Image.asset(
+                            'sprites/btn-hint-ad.png',
+                            width: btnW,
+                            height: btnH,
+                            fit: BoxFit.fill,
+                            filterQuality: FilterQuality.high,
+                            cacheWidth:
+                                _interfaceCacheWidths['sprites/btn-hint-ad.png'],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_watchingAd && _watchingHintAd)
+                    _reviveAdOverlay(
+                      subtitle: 'Revealing Safe Planet in $_adSecondsLeft...',
+                    ),
+                ],
+              );
+            },
           );
         },
       ),
@@ -1894,7 +1907,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   builder: (context, remaining, child) {
                     if (remaining <= 0) return const SizedBox.shrink();
                     final pillW = math
-                        .min(constraints.maxWidth * 0.44, 176.0)
+                        .min(constraints.maxWidth * 0.30, 122.0)
                         .toDouble();
                     final pillH = pillW * (198 / 684);
                     return SizedBox(

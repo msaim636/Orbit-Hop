@@ -1196,6 +1196,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         astronaut.planet = astronaut.lastPlanet!;
       }
     }
+    if (!_planets.any((candidate) => candidate.index > astronaut.planet.index)) {
+      _appendNextStep(astronaut.planet);
+    }
     astronaut.mode = _AstronautState.stand;
     astronaut.planet = planet;
     astronaut.angle = math.atan2(
@@ -1554,6 +1557,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       } else if (astronaut.lastPlanet != null) {
         astronaut.planet = astronaut.lastPlanet!;
       }
+    }
+    if (!_planets.any((candidate) => candidate.index > astronaut.planet.index)) {
+      _appendNextStep(astronaut.planet);
     }
     astronaut.mode = _AstronautState.stand;
     _Planet? next;
@@ -4901,20 +4907,11 @@ class _GameWorldPainter extends CustomPainter {
 
       if (planet.forkGroupId > 0 &&
           planet.forkHintRevealed &&
-          planet.isMysteryChoice) {
+          planet.isMysteryChoice &&
+          currentAstronautRef != null &&
+          planet.index > currentAstronautRef.planet.index) {
         final isTrapBadge =
             planet.isForkTrap || planet.type == _PlanetType.bomb;
-        final ringColor = isTrapBadge
-            ? const Color(0xFFFF3B30)
-            : const Color(0xFF22E55A);
-        canvas.drawCircle(
-          Offset(screenX, screenY),
-          planet.radius * planet.visualScale * scale * 1.12,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3.0 * scale
-            ..color = ringColor.withValues(alpha: 0.9),
-        );
         final badgeKey = isTrapBadge
             ? 'sprites/badge-trap.png'
             : 'sprites/badge-safe.png';
@@ -4922,6 +4919,8 @@ class _GameWorldPainter extends CustomPainter {
         if (badgeImg != null) {
           final bW = 38.0 * scale;
           final bH = bW * (badgeImg.height / badgeImg.width);
+          final planetTopY =
+              screenY - (planet.radius * planet.visualScale * 1.15) * scale;
           final bSrc = Rect.fromLTWH(
             0,
             0,
@@ -4929,7 +4928,7 @@ class _GameWorldPainter extends CustomPainter {
             badgeImg.height.toDouble(),
           );
           final bDst = Rect.fromCenter(
-            center: Offset(screenX, screenY - planet.radius * 0.22 * scale),
+            center: Offset(screenX, planetTopY - bH * 0.52),
             width: bW,
             height: bH,
           );

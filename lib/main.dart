@@ -1137,6 +1137,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (_screen != _Screen.playing ||
         _autoHopsRemaining > 0 ||
         _bombExplodingPlanet != null ||
+        _trapRevealingPlanet != null ||
         astronaut == null ||
         astronaut.mode != _AstronautState.stand) {
       return;

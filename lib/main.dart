@@ -1275,7 +1275,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         _playSfx(trapSfx, volume: 0.92);
         _bombExplodingPlanet = planet;
         _bombExplodeAge = 0;
-        _gameOver();
+        _gameOver(playGameOverSfx: false);
         return;
       }
     }
@@ -1368,12 +1368,14 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _forkUiNotifier.value++;
   }
 
-  void _gameOver() {
+  void _gameOver({bool playGameOverSfx = true}) {
     if (_screen != _Screen.playing) return;
     _screen = _Screen.over;
     _ticker.stop();
     _stopSpecialLoop();
-    _playSfx('sounds/gameover.mp3', volume: 0.9);
+    if (playGameOverSfx) {
+      _playSfx('sounds/gameover.mp3', volume: 0.9);
+    }
     _newRecord = _score > _best;
     if (_newRecord) {
       _best = _score;
@@ -1761,11 +1763,21 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       if (_autoHopsRemaining > 0) {
         _Planet? next;
         for (final candidate in _planets) {
-          if (candidate.index > astronaut.planet.index) {
+          if (candidate.index > astronaut.planet.index &&
+              !candidate.isForkTrap &&
+              candidate.type != _PlanetType.bomb) {
             next = candidate;
             break;
           }
         }
+        next ??= _planets.cast<_Planet?>().firstWhere(
+              (c) => c!.index > astronaut.planet.index && !c.isForkTrap,
+              orElse: () => null,
+            );
+        next ??= _planets.cast<_Planet?>().firstWhere(
+              (c) => c!.index > astronaut.planet.index,
+              orElse: () => null,
+            );
         if (_autoHopTimer > 0) {
           _autoHopTimer -= dt;
           astronaut.angle += astronaut.planet.angularVelocity * dt;
@@ -1894,7 +1906,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (astronaut == null) return math.pi;
     _Planet? next;
     for (final planet in _planets) {
-      if (planet.index > astronaut.planet.index && !planet.isForkTrap) {
+      if (planet.index > astronaut.planet.index &&
+          !planet.isForkTrap &&
+          planet.type != _PlanetType.bomb) {
         next = planet;
         break;
       }
@@ -2070,7 +2084,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   .toDouble();
               final hudHeight = hudWidth / 3;
               final bannerW = math
-                  .min(constraints.maxWidth * 0.50, 196.0)
+                  .min(constraints.maxWidth * 0.36, 142.0)
                   .toDouble();
               final bannerH = bannerW * (262 / 999);
               final btnW = math

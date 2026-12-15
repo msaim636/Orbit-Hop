@@ -3424,95 +3424,262 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   Widget _buildHeadStartCard() {
     final canAfford = _gems >= kHeadStartCost;
-    return _shopRowShell(
-      equipped: _headStartCharges > 0,
-      leading: Container(
-        width: 48,
-        height: 48,
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0A1438),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFFB422), width: 1.6),
+    final hasCharges = _headStartCharges > 0;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF17348A), Color(0xFF0C1B4E)],
         ),
-        child: Image.asset('sprites/powerup-x2.png', fit: BoxFit.contain),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: hasCharges ? const Color(0xFFFFC933) : const Color(0xFF3373FF),
+          width: hasCharges ? 2.2 : 1.8,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (hasCharges
+                    ? const Color(0xFFFFB422)
+                    : const Color(0xFF1D6BFF))
+                .withValues(alpha: 0.28),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
-      title: '2x Auto-Hop Start',
-      subtitle: _headStartCharges > 0
-          ? 'Ready for next run (×$_headStartCharges)'
-          : 'Start next run with 2 auto-hops',
-      action: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: canAfford ? _buyHeadStart : null,
-        child: Opacity(
-          opacity: canAfford ? 1.0 : 0.45,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF63FA24), Color(0xFF12A300)],
+              gradient: const RadialGradient(
+                colors: [Color(0xFF2048AD), Color(0xFF0A1438)],
               ),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF072578), width: 1.8),
+              border: Border.all(color: const Color(0xFFFFC933), width: 1.8),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x55FFB422),
+                  blurRadius: 8,
+                ),
+              ],
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+            child: Image.asset('sprites/powerup-x2.png', fit: BoxFit.contain),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Row(
+                  children: [
+                    const Flexible(
+                      child: Text(
+                        '2x Auto-Hop Start',
+                        style: TextStyle(
+                          fontFamily: 'OrbitRoboto',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          shadows: [
+                            Shadow(
+                              color: Color(0xAA040A24),
+                              offset: Offset(0, 1.5),
+                              blurRadius: 2,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (hasCharges) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFFFFE04D), Color(0xFFFF9500)],
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: const Color(0xFF072578),
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Text(
+                          '×$_headStartCharges',
+                          style: const TextStyle(
+                            fontFamily: 'OrbitRoboto',
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF081B54),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 3),
                 Text(
-                  '$kHeadStartCost',
-                  style: const TextStyle(
+                  hasCharges
+                      ? 'Ready for next run! Tap to stack more'
+                      : 'Start next run with 2 auto-hops',
+                  style: TextStyle(
                     fontFamily: 'OrbitRoboto',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: hasCharges
+                        ? const Color(0xFFFFE074)
+                        : const Color(0xFF9EC3FF),
                   ),
                 ),
-                const SizedBox(width: 4),
-                Image.asset('sprites/gem.png', width: 15, height: 15),
               ],
             ),
           ),
-        ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: canAfford ? _buyHeadStart : null,
+            child: Opacity(
+              opacity: canAfford ? 1.0 : 0.55,
+              child: _buildShopPillSprite(
+                owned: false,
+                equipped: false,
+                cost: kHeadStartCost,
+                height: 36,
+                width: 92,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildEarnGemsInfoCard() => Container(
-    padding: const EdgeInsets.all(12),
+    padding: const EdgeInsets.all(11),
     decoration: BoxDecoration(
-      color: const Color(0xAA0A1438),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: const Color(0xFF284699), width: 1.4),
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFF142D78), Color(0xFF0A163E)],
+      ),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: const Color(0xFF3373FF), width: 1.8),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x331D6BFF),
+          blurRadius: 10,
+          offset: Offset(0, 3),
+        ),
+      ],
     ),
-    child: const Column(
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'HOW TO EARN GEMS',
-          style: TextStyle(
-            fontFamily: 'OrbitRoboto',
-            fontSize: 12,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.5,
-            color: Color(0xFF7CE8FF),
-          ),
+        Row(
+          children: [
+            Image.asset('sprites/gem.png', width: 18, height: 18),
+            const SizedBox(width: 6),
+            const Text(
+              'HOW TO EARN DIAMONDS',
+              style: TextStyle(
+                fontFamily: 'OrbitRoboto',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.6,
+                color: Color(0xFF7CE8FF),
+                shadows: [
+                  Shadow(
+                    color: Color(0xAA040A24),
+                    offset: Offset(0, 1.5),
+                    blurRadius: 2,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        SizedBox(height: 6),
-        Text(
-          '• Catch glowing gems orbiting planets\n• +1 Bonus Gem every 10 planets hopped\n• +2 Bonus Gems when you beat your Best Score',
-          style: TextStyle(
-            fontFamily: 'OrbitRoboto',
-            fontSize: 12,
-            height: 1.45,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFFC9D8FA),
+        const SizedBox(height: 8),
+        _earnGemTipRow(
+          icon: Image.asset('sprites/gem.png', width: 18, height: 18),
+          text: 'Catch glowing diamonds orbiting planets',
+        ),
+        const SizedBox(height: 6),
+        _earnGemTipRow(
+          icon: Container(
+            width: 20,
+            height: 20,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF47E4FF), Color(0xFF0088FF)],
+              ),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFF072578), width: 1.2),
+            ),
+            child: const Text(
+              '+1',
+              style: TextStyle(
+                fontFamily: 'OrbitRoboto',
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+              ),
+            ),
           ),
+          text: '+1 Bonus Diamond every 10 planets hopped',
+        ),
+        const SizedBox(height: 6),
+        _earnGemTipRow(
+          icon: Image.asset(
+            'sprites/hud-best-trophy.png',
+            width: 18,
+            height: 18,
+          ),
+          text: '+2 Bonus Diamonds when you beat Best Score',
         ),
       ],
     ),
   );
+
+  Widget _earnGemTipRow({required Widget icon, required String text}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0A1438),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: const Color(0xFF23479E), width: 1.2),
+        ),
+        child: Row(
+          children: [
+            SizedBox(width: 22, child: Center(child: icon)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: const TextStyle(
+                  fontFamily: 'OrbitRoboto',
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFDCE8FF),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget _shopRowShell({
     required bool equipped,

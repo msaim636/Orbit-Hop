@@ -109,8 +109,15 @@ class _Planet {
   double gemAngle = 0;
   bool gemCollected = false;
 
-  double get visualScale =>
-      (type == _PlanetType.normal ? 1.0 : 1.125) * pulseScale;
+  double get visualScale {
+    if (forkGroupId > 0) {
+      if (!forkRevealed) return 1.0;
+      if (type == _PlanetType.normal) return 1.185;
+      if (type == _PlanetType.bomb) return 1.31;
+      return pulseScale;
+    }
+    return (type == _PlanetType.normal ? 1.0 : 1.125) * pulseScale;
+  }
 }
 
 class _Astronaut {
@@ -379,6 +386,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   final List<_TrailDot> _trailDots = [];
   _Planet? _bombExplodingPlanet;
   double _bombExplodeAge = 0;
+  _Planet? _trapRevealingPlanet;
+  double _trapRevealAge = 0;
 
   late final AudioPlayer _bgmPlayer;
   late final AudioPlayer _freezeLoopPlayer;
@@ -895,7 +904,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (index == _nextSpecialPlanetIndex) {
       const specials = [
         _PlanetType.freeze,
-        _PlanetType.bomb,
         _PlanetType.mystery,
       ];
       var chosen = specials[_random.nextInt(specials.length)];
@@ -1007,8 +1015,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       _nextForkPlanetIndex = nextIndex + 7;
       final groupId = ++_forkGroupCounter;
       final gap = 480.0 + _random.nextDouble() * 50.0;
-      final rLeft = 40.0 + _random.nextDouble() * 5.0;
-      final rRight = 40.0 + _random.nextDouble() * 5.0;
+      const forkRadius = 42.0;
       const positivePool = [
         _PlanetType.diamondVault,
         _PlanetType.turbo,
@@ -1048,7 +1055,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           index: nextIndex,
           x: leftX,
           y: y,
-          radius: rLeft,
+          radius: forkRadius,
           direction: dir,
           artIndex: mysteryOnLeft ? _artIndexForSpecial(mysteryType) : normalArt,
           type: mysteryOnLeft ? mysteryType : _PlanetType.normal,
@@ -1061,7 +1068,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           index: nextIndex,
           x: rightX,
           y: y,
-          radius: rRight,
+          radius: forkRadius,
           direction: -dir,
           artIndex: !mysteryOnLeft ? _artIndexForSpecial(mysteryType) : normalArt,
           type: !mysteryOnLeft ? mysteryType : _PlanetType.normal,
@@ -1100,6 +1107,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _trailDots.clear();
     _bombExplodingPlanet = null;
     _bombExplodeAge = 0;
+    _trapRevealingPlanet = null;
+    _trapRevealAge = 0;
     _forkUiNotifier.value++;
     _stopSpecialLoop();
     _nextPowerupPlanetIndex = 10 + _random.nextInt(5);
@@ -1273,9 +1282,12 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           _ => 'sounds/explosion.mp3',
         };
         _playSfx(trapSfx, volume: 0.92);
-        _bombExplodingPlanet = planet;
-        _bombExplodeAge = 0;
-        _gameOver(playGameOverSfx: false);
+        _catchEffects.add(
+          _CatchEffect(x: planet.x, y: planet.y, multiplier: -1),
+        );
+        _trapRevealingPlanet = planet;
+        _trapRevealAge = 0;
+        _forkUiNotifier.value++;
         return;
       }
     }
@@ -1606,6 +1618,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _trailDots.clear();
     _bombExplodingPlanet = null;
     _bombExplodeAge = 0;
+    _trapRevealingPlanet = null;
+    _trapRevealAge = 0;
     _forkUiNotifier.value++;
     unawaited(_sfxPlayers['sounds/explosion.mp3']?.stop() ?? Future.value());
     unawaited(_sfxPlayers['sounds/gameover.mp3']?.stop() ?? Future.value());
@@ -1651,6 +1665,23 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       dot.age += dt;
     }
     _trailDots.removeWhere((dot) => dot.age >= _TrailDot.duration);
+
+    if (_trapRevealingPlanet != null) {
+      _trapRevealAge += dt;
+      final astro = _astronaut;
+      if (astro != null) {
+        final targetCamera =
+            astro.planet.y - _cameraFocusY(astro.planet.radius);
+        final cameraBlend = 1 - math.exp(-4.0 * dt);
+        _cameraY += (targetCamera - _cameraY) * cameraBlend;
+      }
+      if (_trapRevealAge >= 1.2) {
+        _trapRevealingPlanet = null;
+        _trapRevealAge = 0;
+        _gameOver(playGameOverSfx: false);
+      }
+      return;
+    }
 
     if (_bombExplodingPlanet != null) {
       _bombExplodeAge += dt;
@@ -1764,6 +1795,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         _Planet? next;
         for (final candidate in _planets) {
           if (candidate.index > astronaut.planet.index &&
+              !candidate.isMysteryChoice &&
               !candidate.isForkTrap &&
               candidate.type != _PlanetType.bomb) {
             next = candidate;
@@ -1771,7 +1803,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           }
         }
         next ??= _planets.cast<_Planet?>().firstWhere(
-              (c) => c!.index > astronaut.planet.index && !c.isForkTrap,
+              (c) =>
+                  c!.index > astronaut.planet.index &&
+                  !c.isForkTrap &&
+                  c.type != _PlanetType.bomb,
               orElse: () => null,
             );
         next ??= _planets.cast<_Planet?>().firstWhere(
@@ -1907,12 +1942,20 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _Planet? next;
     for (final planet in _planets) {
       if (planet.index > astronaut.planet.index &&
+          !planet.isMysteryChoice &&
           !planet.isForkTrap &&
           planet.type != _PlanetType.bomb) {
         next = planet;
         break;
       }
     }
+    next ??= _planets.cast<_Planet?>().firstWhere(
+          (p) =>
+              p!.index > astronaut.planet.index &&
+              !p.isForkTrap &&
+              p.type != _PlanetType.bomb,
+          orElse: () => null,
+        );
     if (next == null) return math.pi;
     var delta =
         math.atan2(next.y - astronaut.planet.y, next.x - astronaut.planet.x) -

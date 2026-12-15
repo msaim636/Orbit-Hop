@@ -57,6 +57,10 @@ enum _PlanetType {
   chaos,
   pulse,
   blackHole,
+  toxic,
+  shock,
+  spike,
+  doom,
 }
 
 class _Planet {
@@ -73,6 +77,7 @@ class _Planet {
     this.forkGroupId = 0,
     this.isForkTrap = false,
     this.forkRevealed = true,
+    this.isMysteryChoice = false,
   }) : baseX = x,
        baseY = y;
 
@@ -89,6 +94,7 @@ class _Planet {
   final double mysteryPhase;
   final int forkGroupId;
   final bool isForkTrap;
+  final bool isMysteryChoice;
   bool forkRevealed;
   bool forkHintRevealed = false;
   double pulseScale = 1.0;
@@ -179,6 +185,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'planets/planet-special-chaos.png',
     'planets/planet-special-pulse.png',
     'planets/planet-special-blackhole.png',
+    'planets/planet-trap-toxic.png',
+    'planets/planet-trap-shock.png',
+    'planets/planet-trap-spike.png',
+    'planets/planet-trap-doom.png',
   ];
   static const List<String> _bombFrames = [
     'planets/bomb-frame-0.png',
@@ -189,22 +199,26 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'planets/bomb-frame-5.png',
   ];
   static const List<double> _planetSurfaceFactors = [
-    0.942,
+    0.945,
+    0.926,
+    0.974,
     0.912,
-    0.968,
-    0.908,
-    0.916,
-    0.918,
-    0.805,
-    0.745,
-    0.822,
-    0.920,
-    0.900,
-    0.920,
-    0.920,
-    0.920,
-    0.920,
-    0.920,
+    0.922,
+    0.922,
+    0.818,
+    0.845,
+    0.827,
+    1.106,
+    1.082,
+    1.101,
+    1.106,
+    1.059,
+    1.111,
+    1.106,
+    1.097,
+    1.101,
+    0.945,
+    1.073,
   ];
   static const Map<int, String> _powerupAssets = {
     2: 'sprites/powerup-x2.png',
@@ -280,7 +294,10 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       math.max(42.0, planetRadius * 1.42);
 
   double _astronautStandDistance(_Planet planet) {
-    final surfaceFactor = _planetSurfaceFactors[planet.artIndex];
+    final factorIndex = (planet.forkGroupId > 0 && !planet.forkRevealed)
+        ? 9
+        : planet.artIndex;
+    final surfaceFactor = _planetSurfaceFactors[factorIndex];
     final visibleSurfaceRadius =
         planet.radius * surfaceFactor * planet.visualScale;
     // The astronaut widget is width-constrained (0.62 * size) with BoxFit.contain,
@@ -437,6 +454,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     'sounds/shop_buy.wav',
     'sounds/explosion.mp3',
     'sounds/gameover.mp3',
+    'sounds/special_diamond.wav',
+    'sounds/special_turbo.wav',
+    'sounds/special_shield.wav',
+    'sounds/special_chaos.wav',
+    'sounds/special_pulse.wav',
+    'sounds/trap_toxic.wav',
+    'sounds/trap_shock.wav',
+    'sounds/trap_spike.wav',
+    'sounds/trap_doom.wav',
+    'sounds/trap_blackhole.wav',
   ];
 
   static const List<String> _sfxAssets = [
@@ -947,6 +974,8 @@ class _OrbitHopGameState extends State<OrbitHopGame>
 
   int _artIndexForSpecial(_PlanetType type) {
     switch (type) {
+      case _PlanetType.bomb:
+        return 7;
       case _PlanetType.diamondVault:
         return 10;
       case _PlanetType.turbo:
@@ -959,6 +988,14 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         return 14;
       case _PlanetType.blackHole:
         return 15;
+      case _PlanetType.toxic:
+        return 16;
+      case _PlanetType.shock:
+        return 17;
+      case _PlanetType.spike:
+        return 18;
+      case _PlanetType.doom:
+        return 19;
       default:
         return 0;
     }
@@ -967,35 +1004,45 @@ class _OrbitHopGameState extends State<OrbitHopGame>
   void _appendNextStep(_Planet previous) {
     final nextIndex = previous.index + 1;
     if (nextIndex >= _nextForkPlanetIndex) {
-      _nextForkPlanetIndex = nextIndex + 5 + _random.nextInt(3);
+      _nextForkPlanetIndex = nextIndex + 7;
       final groupId = ++_forkGroupCounter;
       final gap = 480.0 + _random.nextDouble() * 50.0;
       final rLeft = 40.0 + _random.nextDouble() * 5.0;
       final rRight = 40.0 + _random.nextDouble() * 5.0;
-      const goodPool = [
+      const positivePool = [
         _PlanetType.diamondVault,
         _PlanetType.turbo,
         _PlanetType.shield,
         _PlanetType.chaos,
         _PlanetType.pulse,
       ];
-      final safeType = goodPool[_random.nextInt(goodPool.length)];
-      final includeBlackHole = _random.nextDouble() < 0.6;
-      _PlanetType secondType;
-      if (includeBlackHole) {
-        secondType = _PlanetType.blackHole;
-      } else {
-        do {
-          secondType = goodPool[_random.nextInt(goodPool.length)];
-        } while (secondType == safeType);
+      const negativePool = [
+        _PlanetType.blackHole,
+        _PlanetType.toxic,
+        _PlanetType.shock,
+        _PlanetType.spike,
+        _PlanetType.doom,
+        _PlanetType.bomb,
+      ];
+      final isPositiveMystery = _random.nextBool();
+      final mysteryType = isPositiveMystery
+          ? positivePool[_random.nextInt(positivePool.length)]
+          : negativePool[_random.nextInt(negativePool.length)];
+      var normalArt = _random.nextInt(6);
+      while (normalArt == previous.artIndex) {
+        normalArt = _random.nextInt(6);
       }
-      final trapOnLeft = includeBlackHole ? _random.nextBool() : _random.nextBool();
-      final leftType = trapOnLeft ? secondType : safeType;
-      final rightType = trapOnLeft ? safeType : secondType;
+      final mysteryOnLeft = _random.nextBool();
       final leftX = 76.0 + _random.nextDouble() * 10.0;
       final rightX = _virtualWidth - 76.0 - _random.nextDouble() * 10.0;
       final y = previous.y - gap;
       final dir = -previous.direction;
+      final mysteryIsInstantTrap =
+          mysteryType == _PlanetType.blackHole ||
+          mysteryType == _PlanetType.toxic ||
+          mysteryType == _PlanetType.shock ||
+          mysteryType == _PlanetType.spike ||
+          mysteryType == _PlanetType.doom;
       _planets.addAll([
         _Planet(
           index: nextIndex,
@@ -1003,11 +1050,12 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           y: y,
           radius: rLeft,
           direction: dir,
-          artIndex: _artIndexForSpecial(leftType),
-          type: leftType,
+          artIndex: mysteryOnLeft ? _artIndexForSpecial(mysteryType) : normalArt,
+          type: mysteryOnLeft ? mysteryType : _PlanetType.normal,
           forkGroupId: groupId,
-          isForkTrap: leftType == _PlanetType.blackHole,
-          forkRevealed: false,
+          isForkTrap: mysteryOnLeft && mysteryIsInstantTrap,
+          forkRevealed: !mysteryOnLeft,
+          isMysteryChoice: mysteryOnLeft,
         ),
         _Planet(
           index: nextIndex,
@@ -1015,11 +1063,12 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           y: y,
           radius: rRight,
           direction: -dir,
-          artIndex: _artIndexForSpecial(rightType),
-          type: rightType,
+          artIndex: !mysteryOnLeft ? _artIndexForSpecial(mysteryType) : normalArt,
+          type: !mysteryOnLeft ? mysteryType : _PlanetType.normal,
           forkGroupId: groupId,
-          isForkTrap: rightType == _PlanetType.blackHole,
-          forkRevealed: false,
+          isForkTrap: !mysteryOnLeft && mysteryIsInstantTrap,
+          forkRevealed: mysteryOnLeft,
+          isMysteryChoice: !mysteryOnLeft,
         ),
       ]);
       _forkUiNotifier.value++;
@@ -1056,7 +1105,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _nextPowerupPlanetIndex = 10 + _random.nextInt(5);
     _nextSpecialPlanetIndex = 7 + _random.nextInt(3);
     _nextGemPlanetIndex = 5 + _random.nextInt(3);
-    _nextForkPlanetIndex = 5;
+    _nextForkPlanetIndex = 7;
     _forkGroupCounter = 0;
     _hasShield = false;
     _bonusScore = 0;
@@ -1195,7 +1244,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     if (planet.isForkTrap) {
       if (_hasShield) {
         _hasShield = false;
-        _playSfx('sounds/powerup.mp3', volume: 0.85);
+        _playSfx('sounds/special_shield.wav', volume: 0.9);
         _catchEffects.add(
           _CatchEffect(x: planet.x, y: planet.y, multiplier: 0),
         );
@@ -1212,7 +1261,15 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         }
       } else {
         _stopSpecialLoop();
-        _playSfx('sounds/explosion.mp3', volume: 0.9);
+        final trapSfx = switch (planet.type) {
+          _PlanetType.toxic => 'sounds/trap_toxic.wav',
+          _PlanetType.shock => 'sounds/trap_shock.wav',
+          _PlanetType.spike => 'sounds/trap_spike.wav',
+          _PlanetType.doom => 'sounds/trap_doom.wav',
+          _PlanetType.blackHole => 'sounds/trap_blackhole.wav',
+          _ => 'sounds/explosion.mp3',
+        };
+        _playSfx(trapSfx, volume: 0.92);
         _bombExplodingPlanet = planet;
         _bombExplodeAge = 0;
         _gameOver();
@@ -1232,7 +1289,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         _runCollectedGems += 4;
         _gemsNotifier.value = _gems;
         unawaited(_saveGems());
-        _playSfx('sounds/gem_catch.wav', volume: 0.85);
+        _playSfx('sounds/special_diamond.wav', volume: 0.9);
         _catchEffects.add(
           _CatchEffect(x: planet.x, y: planet.y, multiplier: 0),
         );
@@ -1243,7 +1300,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         _autoHopsNotifier.value = _autoHopsRemaining;
         _autoHopTimer = 0.08;
         _bonusScore += 2;
-        _playSfx('sounds/powerup.mp3', volume: 0.85);
+        _playSfx('sounds/special_turbo.wav', volume: 0.9);
         _catchEffects.add(
           _CatchEffect(x: planet.x, y: planet.y, multiplier: 2),
         );
@@ -1251,7 +1308,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       case _PlanetType.shield:
         _stopSpecialLoop();
         _hasShield = true;
-        _playSfx('sounds/powerup.mp3', volume: 0.85);
+        _playSfx('sounds/special_shield.wav', volume: 0.9);
         _catchEffects.add(
           _CatchEffect(x: planet.x, y: planet.y, multiplier: 0),
         );
@@ -1259,7 +1316,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       case _PlanetType.chaos:
         _stopSpecialLoop();
         _bonusScore += 3;
-        _playSfx('sounds/powerup.mp3', volume: 0.82);
+        _playSfx('sounds/special_chaos.wav', volume: 0.88);
         _catchEffects.add(
           _CatchEffect(x: planet.x, y: planet.y, multiplier: 3),
         );
@@ -1271,12 +1328,16 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         _gemsNotifier.value = _gems;
         unawaited(_saveGems());
         _bonusScore += 2;
-        _playSfx('sounds/gem_catch.wav', volume: 0.82);
+        _playSfx('sounds/special_pulse.wav', volume: 0.88);
         _catchEffects.add(
           _CatchEffect(x: planet.x, y: planet.y, multiplier: 2),
         );
         break;
       case _PlanetType.blackHole:
+      case _PlanetType.toxic:
+      case _PlanetType.shock:
+      case _PlanetType.spike:
+      case _PlanetType.doom:
       case _PlanetType.normal:
       case _PlanetType.bomb:
         _stopSpecialLoop();
@@ -1529,7 +1590,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _adSecondsLeft = 0;
     _autoHopsRemaining = 0;
     _autoHopsNotifier.value = 0;
-    _showTapHintNotifier.value = true;
+    _showTapHintNotifier.value = false;
     _autoHopTimer = 0;
     _autoHopFlight = false;
     _trailEmitAccum = 0;
@@ -2003,11 +2064,11 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   .toDouble();
               final hudHeight = hudWidth / 3;
               final bannerW = math
-                  .min(constraints.maxWidth * 0.62, 240.0)
+                  .min(constraints.maxWidth * 0.50, 196.0)
                   .toDouble();
               final bannerH = bannerW * (262 / 999);
               final btnW = math
-                  .min(constraints.maxWidth * 0.48, 192.0)
+                  .min(constraints.maxWidth * 0.34, 136.0)
                   .toDouble();
               final btnH = btnW * (236 / 735);
               return Stack(
@@ -2084,7 +2145,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
                   builder: (context, remaining, child) {
                     if (remaining <= 0) return const SizedBox.shrink();
                     final pillW = math
-                        .min(constraints.maxWidth * 0.30, 122.0)
+                        .min(constraints.maxWidth * 0.24, 96.0)
                         .toDouble();
                     final pillH = pillW * (198 / 684);
                     return SizedBox(
@@ -4838,8 +4899,12 @@ class _GameWorldPainter extends CustomPainter {
       canvas.drawImageRect(img, src, dst, _spritePaint);
       canvas.restore();
 
-      if (planet.forkGroupId > 0 && planet.forkHintRevealed) {
-        final ringColor = planet.isForkTrap
+      if (planet.forkGroupId > 0 &&
+          planet.forkHintRevealed &&
+          planet.isMysteryChoice) {
+        final isTrapBadge =
+            planet.isForkTrap || planet.type == _PlanetType.bomb;
+        final ringColor = isTrapBadge
             ? const Color(0xFFFF3B30)
             : const Color(0xFF22E55A);
         canvas.drawCircle(
@@ -4847,15 +4912,15 @@ class _GameWorldPainter extends CustomPainter {
           planet.radius * planet.visualScale * scale * 1.12,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 3.5 * scale
+            ..strokeWidth = 3.0 * scale
             ..color = ringColor.withValues(alpha: 0.9),
         );
-        final badgeKey = planet.isForkTrap
+        final badgeKey = isTrapBadge
             ? 'sprites/badge-trap.png'
             : 'sprites/badge-safe.png';
         final badgeImg = decodedSprites[badgeKey];
         if (badgeImg != null) {
-          final bW = 56.0 * scale;
+          final bW = 38.0 * scale;
           final bH = bW * (badgeImg.height / badgeImg.width);
           final bSrc = Rect.fromLTWH(
             0,
@@ -4864,7 +4929,7 @@ class _GameWorldPainter extends CustomPainter {
             badgeImg.height.toDouble(),
           );
           final bDst = Rect.fromCenter(
-            center: Offset(screenX, screenY - planet.radius * 0.25 * scale),
+            center: Offset(screenX, screenY - planet.radius * 0.22 * scale),
             width: bW,
             height: bH,
           );

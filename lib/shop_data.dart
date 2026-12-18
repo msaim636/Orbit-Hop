@@ -45,7 +45,7 @@ const int kHeadStartCost = 15;
 const int kHeadStartHops = 2;
 
 /// Testing flags: set to `true` to unlock all Suits or Trails without spending gems.
-const bool kUnlockAllSuitsForTesting = true;
+const bool kUnlockAllSuitsForTesting = false;
 const bool kUnlockAllTrailsForTesting = false;
 
 const List<AstronautSkin> kAstronautSkins = [

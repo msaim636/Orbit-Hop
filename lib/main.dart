@@ -1123,6 +1123,7 @@ class _OrbitHopGameState extends State<OrbitHopGame>
     _planets = [_makePlanet(null)];
     _appendNextStep(_planets.first);
     _astronaut = _Astronaut(_planets.first);
+    _astronaut!.angle = -math.pi * 0.85;
     _astronaut!.planet.angularVelocity = _rotationSpeed;
     _cameraY = _astronaut!.planet.y - _cameraFocusY(_astronaut!.planet.radius);
     _newRecord = false;
@@ -1715,7 +1716,6 @@ class _OrbitHopGameState extends State<OrbitHopGame>
       var directionScale = 1;
       if (planet.type == _PlanetType.chaos && isOccupied) {
         planet.mysteryActiveTime += dt;
-        directionScale = ((planet.mysteryActiveTime ~/ 1.2) % 2 == 0) ? 1 : -1;
       } else if (planet.type == _PlanetType.pulse && isOccupied) {
         planet.mysteryActiveTime += dt;
         planet.pulseScale = 0.84 + 0.22 * math.sin(planet.mysteryActiveTime * 3.8);
@@ -1772,7 +1772,9 @@ class _OrbitHopGameState extends State<OrbitHopGame>
         }
       }
       planet.angularVelocity = isOccupied
-          ? _rotationSpeed * speedScale * planet.direction * directionScale
+          ? (planet.type == _PlanetType.chaos
+                ? math.cos(planet.mysteryActiveTime * 2.8) * 1.15
+                : _rotationSpeed * speedScale * planet.direction * directionScale)
           : 0;
       if (isOccupied) {
         planet.rotation += planet.angularVelocity * dt;
@@ -1834,6 +1836,33 @@ class _OrbitHopGameState extends State<OrbitHopGame>
           } else {
             astronaut.angle += diff.sign * maxStep;
           }
+        }
+      } else if (astronaut.planet.type == _PlanetType.chaos) {
+        final next = _planets.cast<_Planet?>().firstWhere(
+              (c) =>
+                  c!.index > astronaut.planet.index &&
+                  !c.isMysteryChoice &&
+                  !c.isForkTrap &&
+                  c.type != _PlanetType.bomb,
+              orElse: () => null,
+            ) ??
+            _planets.cast<_Planet?>().firstWhere(
+              (c) => c!.index > astronaut.planet.index,
+              orElse: () => null,
+            );
+        if (next != null) {
+          final targetAngle = math.atan2(
+            next.y - astronaut.planet.y,
+            next.x - astronaut.planet.x,
+          );
+          final desiredAngle =
+              targetAngle + math.sin(astronaut.planet.mysteryActiveTime * 2.8) * 0.42;
+          var diff = (desiredAngle - astronaut.angle) % (math.pi * 2);
+          if (diff > math.pi) diff -= math.pi * 2;
+          if (diff < -math.pi) diff += math.pi * 2;
+          astronaut.angle += diff * math.min(1.0, dt * 9.0);
+        } else {
+          astronaut.angle += astronaut.planet.angularVelocity * dt;
         }
       } else {
         astronaut.angle += astronaut.planet.angularVelocity * dt;
